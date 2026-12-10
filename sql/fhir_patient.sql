@@ -6,15 +6,16 @@ CREATE OR REPLACE TABLE mimic_fhir.patient AS
 WITH tb_admissions AS (
     SELECT
         pat.subject_id
-        -- Set a birth date based on first hospital time, since MIMIC no longer provides a birth date
-        , CAST(CAST(MIN(tfs.intime) AS DATE) - to_years(pat.anchor_age) AS DATE) AS pat_BIRTH_DATE
+        -- MIMIC does not provide a birth date. anchor_age is the age of the patient in
+        -- anchor_year, and mimic-code defines age as anchor_age plus the number of
+        -- calendar years between anchor_year and the admission. A birth date of 1
+        -- January, anchor_age years before anchor_year, reproduces that definition.
+        , CAST(make_date(pat.anchor_year, 1, 1) - to_years(pat.anchor_age) AS DATE) AS pat_BIRTH_DATE
         , MIN(adm.marital_status) AS adm_MARITAL_STATUS
         , MIN(adm.race) AS adm_RACE
         , MIN(adm.language) AS adm_LANGUAGE
     FROM
         mimiciv_hosp.patients pat
-        INNER JOIN mimiciv_hosp.transfers tfs
-            ON pat.subject_id = tfs.subject_id
         -- Grab latest admittime to get the latest demographic info
         LEFT JOIN (SELECT subject_id, MAX(admittime) AS admittime
             FROM mimiciv_hosp.admissions
@@ -26,6 +27,7 @@ WITH tb_admissions AS (
     GROUP BY
         pat.subject_id
         , pat.anchor_age
+        , pat.anchor_year
 ), ed_race AS (
     SELECT
         ed.subject_id
