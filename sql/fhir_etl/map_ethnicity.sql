@@ -1,15 +1,5 @@
-DROP TABLE IF EXISTS fhir_etl.map_ethnicity;
-CREATE TABLE fhir_etl.map_ethnicity(
-    mimic_ethnicity         VARCHAR NOT NULL,
-    fhir_ethnicity_display  VARCHAR,
-    fhir_ethnicity_code     VARCHAR,
-    fhir_system             VARCHAR
-);
-
-
-INSERT INTO fhir_etl.map_ethnicity
-    (mimic_ethnicity, fhir_ethnicity_display, fhir_ethnicity_code, fhir_system)
-VALUES 
+CREATE OR REPLACE TABLE fhir_etl.map_ethnicity AS
+SELECT * FROM (VALUES
     ('BLACK/AFRICAN', 'Not Hispanic or Latino', '2186-5', 'urn:oid:2.16.840.1.113883.6.238'),
     ('MULTIPLE RACE/ETHNICITY', 'Not Hispanic or Latino', '2186-5', 'urn:oid:2.16.840.1.113883.6.238'),
     ('WHITE - OTHER EUROPEAN', 'Not Hispanic or Latino', '2186-5', 'urn:oid:2.16.840.1.113883.6.238'),
@@ -39,9 +29,10 @@ VALUES
     ('HISPANIC/LATINO - DOMINICAN', 'Hispanic or Latino', '2135-2', 'urn:oid:2.16.840.1.113883.6.238'),
     ('SOUTH AMERICAN', 'Hispanic or Latino', '2135-2', 'urn:oid:2.16.840.1.113883.6.238'),
     ('HISPANIC/LATINO - SALVADORAN', 'Hispanic or Latino', '2135-2', 'urn:oid:2.16.840.1.113883.6.238'),
-    
+
     -- MUST BE one of 'Hispanic or Latino' or 'Not Hispanic or Latino'. Set these to null so no ethnicity extension written
     ('PATIENT DECLINED TO ANSWER', NULL, NULL, NULL),
     ('UNABLE TO OBTAIN', NULL, NULL, NULL),
     ('UNKNOWN', NULL, NULL, NULL),
-    ('OTHER', NULL, NULL, NULL);
+    ('OTHER', NULL, NULL, NULL)
+) AS t(mimic_ethnicity, fhir_ethnicity_display, fhir_ethnicity_code, fhir_system);

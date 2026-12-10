@@ -1,10 +1,35 @@
 -- Purpose: Generate a FHIR MedicationStatementresource for each row in medrecon 
--- Methods: uuid_generate_v5 --> requires uuid or text input, some inputs cast to text to fit
+-- Methods: uuid_v5 --> requires text input, some inputs cast to text to fit
 
+-- The codings of a medication statement: the GSN coding, then the NDC coding
+-- if the NDC is not '0', then the ETC codings. There are no codings at all
+-- (NULL) when the GSN is '0' or NULL. The NDC has the system
+-- http://hl7.org/fhir/sid/ndc and its hyphenated 10-digit form (med_NDC10) when
+-- fhir_etl.map_ndc has it, otherwise the 11-digit form under mimic-medication-ndc
+-- (kind-lab/mimic-fhir#131).
+CREATE OR REPLACE MACRO fhir_etl.fn_med_statement(med_GSN, med_NDC, med_NDC10, med_ETC_CODES) AS
+    CASE WHEN med_GSN != '0' THEN
+        list_concat(
+            [{
+                'code': med_GSN
+                , 'display': CAST(NULL AS VARCHAR)
+                , 'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-gsn'
+            }]
+            , CASE WHEN med_NDC != '0' THEN
+                [{
+                    'code': COALESCE(med_NDC10, med_NDC)
+                    , 'display': CAST(NULL AS VARCHAR)
+                    , 'system': CASE WHEN med_NDC10 IS NOT NULL
+                        THEN 'http://hl7.org/fhir/sid/ndc'
+                        ELSE 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-ndc'
+                    END
+                }]
+            ELSE [] END
+            , COALESCE(med_ETC_CODES, [])
+        )
+    END;
 
-SELECT fhir_etl.fn_create_table_patient_dependent('medication_statement_ed');
-
-
+CREATE OR REPLACE TABLE mimic_fhir.medication_statement_ed AS
 WITH fhir_medication_statement_ed AS (
     SELECT 
         -- unique id for medication statement needs name, gsn, and ndc since gsn/ndc = 0 if missing. 
@@ -12,21 +37,21 @@ WITH fhir_medication_statement_ed AS (
         gsn AS med_GSN
         , ndc AS med_NDC
         , med.name AS med_NAME
-        , STRING_AGG(
-            CAST(CASE WHEN cs_medication_etc.code IS NOT NULL THEN
-                jsonb_build_object(
-                    'code', cs_medication_etc.code
-                    , 'display', cs_medication_etc.display
-                    , 'system', 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-etc'                
-                ) 
-            ELSE NULL END AS TEXT), ',')  AS med_ETC_CODES
+        , list(
+            {
+                'code': cs_medication_etc.code
+                , 'display': cs_medication_etc.display
+                , 'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-etc'                
+            }
+            ORDER BY med.etc_rn, cs_medication_etc.code
+        ) FILTER (WHERE cs_medication_etc.code IS NOT NULL) AS med_ETC_CODES
         
-        , CAST(med.charttime AS TIMESTAMPTZ) AS med_CHARTTIME
+        , med.charttime AS med_CHARTTIME
         
         -- reference uuids
-        , uuid_generate_v5(ns_medication_statement.uuid, stay_id || '-' || charttime || '-' || med.name || '-' || gsn || '-' || ndc) AS uuid_MEDICATION_STATEMENT
-        , uuid_generate_v5(ns_patient.uuid, CAST(MAX(med.subject_id) AS TEXT)) AS uuid_SUBJECT_ID
-        , uuid_generate_v5(ns_encounter.uuid, CAST(med.stay_id AS TEXT)) AS uuid_STAY_ID
+        , uuid_v5(ns_medication_statement.uuid, stay_id || '-' || charttime || '-' || med.name || '-' || gsn || '-' || ndc) AS uuid_MEDICATION_STATEMENT
+        , uuid_v5(ns_patient.uuid, CAST(MAX(med.subject_id) AS VARCHAR)) AS uuid_SUBJECT_ID
+        , uuid_v5(ns_encounter.uuid, CAST(med.stay_id AS VARCHAR)) AS uuid_STAY_ID
     FROM 
         mimiciv_ed.medrecon med
         INNER JOIN mimiciv_hosp.patients pat
@@ -55,33 +80,29 @@ WITH fhir_medication_statement_ed AS (
         , ns_patient.uuid
         , ns_encounter.uuid
 ) 
-
-INSERT INTO mimic_fhir.medication_statement_ed
 SELECT
-    uuid_MEDICATION_STATEMENT AS id
-    , uuid_SUBJECT_ID AS patient_id
-    , jsonb_strip_nulls(jsonb_build_object(
-        'resourceType', 'MedicationStatement'
-        , 'id', uuid_MEDICATION_STATEMENT
-        , 'meta', jsonb_build_object(
-            'profile', jsonb_build_array(
+    {
+        'resourceType': 'MedicationStatement'
+        , 'id': uuid_MEDICATION_STATEMENT
+        , 'meta': {
+            'profile': [
                 'http://mimic.mit.edu/fhir/mimic/StructureDefinition/mimic-medication-statement-ed'
-            )
-         ) 
-        , 'status', 'unknown' -- UNKNOWN, NOT stated IN MIMIC
-        , 'medicationCodeableConcept', 
-            CASE WHEN med_GSN = '0' AND med_NDC = '0' AND med_ETC_CODES ='[null]' THEN
-                jsonb_build_object('text', med_NAME)
-            ELSE
-                jsonb_build_object(
-                    'text', med_NAME
-                    , 'coding', fhir_etl.fn_med_statement(med_GSN, med_NDC, med_ETC_CODES)
-                )
-            END
-        , 'subject', jsonb_build_object('reference', 'Patient/' || uuid_SUBJECT_ID)
-        , 'context', jsonb_build_object('reference', 'Encounter/' || uuid_STAY_ID) 
-        , 'dateAsserted', med_CHARTTIME
-
-    )) AS fhir  
+            ]
+         } 
+        , 'status': 'unknown' -- UNKNOWN, NOT stated IN MIMIC
+        -- The PostgreSQL version wrote only the text when med_ETC_CODES = '[null]',
+        -- which STRING_AGG could never produce, so the coding was always taken
+        -- from fn_med_statement.
+        , 'medicationCodeableConcept': 
+            {
+                'text': med_NAME
+                , 'coding': fhir_etl.fn_med_statement(med_GSN, med_NDC, ndc.ndc10, med_ETC_CODES)
+            }
+        , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
+        , 'context': {'reference': 'Encounter/' || uuid_STAY_ID} 
+        , 'dateAsserted': med_CHARTTIME
+    } AS fhir  
 FROM 
-    fhir_medication_statement_ed;
+    fhir_medication_statement_ed
+    LEFT JOIN fhir_etl.map_ndc ndc
+        ON med_NDC = ndc.ndc11;

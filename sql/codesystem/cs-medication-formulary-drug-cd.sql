@@ -1,19 +1,25 @@
 -- Medication formulary drug codes CodeSystem
 -- Codes will need to be mapped in future to a standard medication system (ie using rxnorm)
+-- The display is the name that is most often recorded with the code. The product
+-- description in emar_detail is preferred, as it describes the dispensed product,
+-- and the drug name in prescriptions is used for codes that have none. Where two
+-- names are equally frequent, the first in alphabetical order is used.
 
-DROP TABLE IF EXISTS fhir_trm.cs_medication_formulary_drug_cd;
-CREATE TABLE fhir_trm.cs_medication_formulary_drug_cd(
-    code      VARCHAR NOT NULL
-);
-
+CREATE OR REPLACE TABLE fhir_trm.cs_medication_formulary_drug_cd(code, display) AS
 WITH formulary_drug_cd AS (
-    SELECT DISTINCT formulary_drug_cd AS code FROM mimiciv_hosp.prescriptions p     
-    UNION    
-    SELECT DISTINCT product_code AS  code FROM mimiciv_hosp.emar_detail ed 
+    SELECT formulary_drug_cd AS code, drug AS name, 2 AS preference FROM mimiciv_hosp.prescriptions p
+    UNION ALL
+    SELECT product_code AS code, product_description AS name, 1 AS preference FROM mimiciv_hosp.emar_detail ed
+), names AS (
+    SELECT code, TRIM(REGEXP_REPLACE(name, '\s+', ' ', 'g')) AS name, preference, count(*) AS occurrences
+    FROM formulary_drug_cd
+    WHERE
+        code IS NOT NULL
+        AND code != ''
+    GROUP BY ALL
 )
-INSERT INTO fhir_trm.cs_medication_formulary_drug_cd 
-SELECT code
-FROM formulary_drug_cd
-WHERE 
-    code IS NOT NULL 
-    AND code != ''
+SELECT
+    code
+    , first(name ORDER BY preference, occurrences DESC, name) FILTER (WHERE name IS NOT NULL AND name != '') AS display
+FROM names
+GROUP BY code;

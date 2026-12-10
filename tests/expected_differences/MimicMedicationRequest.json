@@ -1,0 +1,28 @@
+{
+  "paths": {
+    "category[].coding[].code": {
+      "added": 169,
+      "reason": "kind-lab/mimic-fhir#130: the order type of an IV therapy or TPN order is carried in category rather than in medication[x]."
+    },
+    "category[].coding[].system": {
+      "added": 169,
+      "reason": "kind-lab/mimic-fhir#130: the order type of an IV therapy or TPN order is carried in category rather than in medication[x]."
+    },
+    "dispenseRequest.validityPeriod.end": {
+      "changed": 1,
+      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+    },
+    "medicationCodeableConcept.coding[].code": {
+      "changed": 169,
+      "reason": "kind-lab/mimic-fhir#130: an IV therapy or TPN order with no medication name is coded as v3-NullFlavor#UNK rather than by its order type."
+    },
+    "medicationCodeableConcept.coding[].display": {
+      "added": 169,
+      "reason": "kind-lab/mimic-fhir#130: an IV therapy or TPN order with no medication name is coded as v3-NullFlavor#UNK, with the display 'unknown'."
+    },
+    "medicationCodeableConcept.coding[].system": {
+      "changed": 169,
+      "reason": "kind-lab/mimic-fhir#130: an IV therapy or TPN order with no medication name is coded as v3-NullFlavor#UNK rather than with mimic-medication-poe-iv."
+    }
+  }
+}

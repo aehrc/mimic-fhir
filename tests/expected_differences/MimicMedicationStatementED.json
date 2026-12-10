@@ -1,0 +1,12 @@
+{
+  "paths": {
+    "medicationCodeableConcept.coding[].code": {
+      "changed": 1948,
+      "reason": "kind-lab/mimic-fhir#131: an NDC in the lookup of hyphenated NDCs is written in its hyphenated 10-digit form under http://hl7.org/fhir/sid/ndc."
+    },
+    "medicationCodeableConcept.coding[].system": {
+      "changed": 451,
+      "reason": "kind-lab/mimic-fhir#131: an NDC that is not in the lookup of hyphenated NDCs is coded with mimic-medication-ndc, as http://hl7.org/fhir/sid/ndc requires the hyphenated 10-digit form."
+    }
+  }
+}

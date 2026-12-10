@@ -1,0 +1,8 @@
+{
+  "paths": {
+    "hasMember[].reference": {
+      "reordered": 115,
+      "reason": "The PostgreSQL jsonb_agg had no ORDER BY, so the published order was arbitrary (mostly the order of the source rows). The members are now ordered by microevent_id."
+    }
+  }
+}

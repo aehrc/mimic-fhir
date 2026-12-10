@@ -1,14 +1,8 @@
 -- Purpose: Generate a FHIR Medication mix from prescriptions table
--- Methods: uuid_generate_v5 --> requires uuid or text input, some inputs cast to text to fit
+-- Methods: uuid_v5 --> requires text input, some inputs cast to text to fit
 -- No medication.code set since there is no one code that encapsulates the medication. Medicaiton are stored in ingredients
 
-DROP TABLE IF EXISTS mimic_fhir.medication_mix;
-CREATE TABLE mimic_fhir.medication_mix(
-    id          uuid PRIMARY KEY,
-    fhir        jsonb NOT NULL 
-);
-
-
+CREATE OR REPLACE TABLE mimic_fhir.medication_mix AS
 WITH medication_identifier AS (
     SELECT 
        (    
@@ -27,12 +21,12 @@ WITH medication_identifier AS (
     SELECT DISTINCT 
         -- For prescriptions with multiple drugs prescribed, put the drugs under ingredients
         -- Order the drugs in the MAIN-BASE-ADDITIVE format 
-        jsonb_agg(jsonb_build_object(
-            'itemReference', 
-                jsonb_build_object('reference', 'Medication/' || 
-                    uuid_generate_v5(ns_medication.uuid, mid.med_id)                    
-                )
-        ) ORDER BY pr.drug_type DESC, pr.drug  ASC) as pr_INGREDIENTS
+        list({
+            'itemReference': 
+                {'reference': 'Medication/' || 
+                    uuid_v5(ns_medication.uuid, mid.med_id)                    
+                }
+        } ORDER BY pr.drug_type DESC, pr.drug  ASC) as pr_INGREDIENTS
     
     
     
@@ -53,7 +47,7 @@ WITH medication_identifier AS (
         COUNT(mid.med_id) > 1
 ), fhir_medication_mix  AS (
     SELECT 
-        uuid_generate_v5(ns_medication.uuid, mix.medmix_id) AS medmix_UUID      
+        uuid_v5(ns_medication.uuid, mix.medmix_id) AS medmix_UUID      
         , pr_INGREDIENTS
         , medmix_id
     FROM 
@@ -61,27 +55,25 @@ WITH medication_identifier AS (
         LEFT JOIN fhir_etl.uuid_namespace ns_medication 
             ON ns_medication.name = 'MedicationPrescriptions'
 )
-INSERT INTO mimic_fhir.medication_mix
 SELECT 
-    medmix_UUID AS id
-    , jsonb_strip_nulls(jsonb_build_object(
-        'resourceType', 'Medication'
-        , 'id', medmix_UUID
-        , 'text', jsonb_build_object(
-            'status', 'generated',
-            'div', '<div xmlns="http://www.w3.org/1999/xhtml"><p><b>Temporary narrative for medication mix</b></p></div>'
-        )
-        , 'meta', jsonb_build_object(
-            'profile', jsonb_build_array(
+    {
+        'resourceType': 'Medication'
+        , 'id': medmix_UUID
+        , 'text': {
+            'status': 'generated',
+            'div': '<div xmlns="http://www.w3.org/1999/xhtml"><p><b>Temporary narrative for medication mix</b></p></div>'
+        }
+        , 'meta': {
+            'profile': [
                 'http://mimic.mit.edu/fhir/mimic/StructureDefinition/mimic-medication'
-            )
-        ) 
-        , 'status', 'active'
-        , 'identifier', jsonb_build_array(jsonb_build_object(
-              'value', medmix_id
-              , 'system', 'http://mimic.mit.edu/fhir/mimic/identifier/medication-mix'
-        ))    
-        , 'ingredient', pr_INGREDIENTS
-    )) AS fhir 
+            ]
+        } 
+        , 'status': 'active'
+        , 'identifier': [{
+              'value': medmix_id
+              , 'system': 'http://mimic.mit.edu/fhir/mimic/identifier/medication-mix'
+        }]    
+        , 'ingredient': pr_INGREDIENTS
+    } AS fhir 
 FROM
     fhir_medication_mix;

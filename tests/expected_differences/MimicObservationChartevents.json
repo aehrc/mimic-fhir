@@ -1,0 +1,44 @@
+{
+  "paths": {
+    "component[].code.coding[].code": {
+      "added": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    },
+    "component[].code.coding[].display": {
+      "added": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    },
+    "component[].code.coding[].system": {
+      "added": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    },
+    "component[].valueQuantity.system": {
+      "added": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    },
+    "component[].valueQuantity.value": {
+      "added": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    },
+    "component[].valueString": {
+      "added": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    },
+    "effectiveDateTime": {
+      "changed": 113,
+      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+    },
+    "issued": {
+      "changed": 36,
+      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+    },
+    "valueQuantity.system": {
+      "removed": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    },
+    "valueQuantity.value": {
+      "removed": 58132,
+      "reason": "kind-lab/mimic-fhir#125: a row with both a score (valuenum) and a label (value) now has a component for each and no value of its own, so that the label is not lost."
+    }
+  }
+}

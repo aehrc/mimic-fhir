@@ -1,0 +1,16 @@
+{
+  "paths": {
+    "code.coding[].code": {
+      "changed": 1478,
+      "reason": "kind-lab/mimic-fhir#131: the code has a coding for each of the NDC, formulary code, GSNs and drug name of the medication rather than only the first of them, and an NDC in the lookup is in its hyphenated 10-digit form."
+    },
+    "code.coding[].system": {
+      "changed": 1478,
+      "reason": "kind-lab/mimic-fhir#131: the code has a coding for each of the NDC, formulary code, GSNs and drug name of the medication rather than only the first of them, and an NDC in the lookup has the system http://hl7.org/fhir/sid/ndc."
+    },
+    "code.text": {
+      "added": 1480,
+      "reason": "kind-lab/mimic-fhir#131: the drug name as recorded in prescriptions is the text of the code."
+    }
+  }
+}

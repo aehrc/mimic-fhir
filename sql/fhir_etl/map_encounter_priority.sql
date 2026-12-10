@@ -1,14 +1,5 @@
-DROP TABLE IF EXISTS fhir_etl.map_encounter_priority;
-CREATE TABLE fhir_etl.map_encounter_priority(
-    mimic_priority VARCHAR,
-    fhir_priority_code VARCHAR,
-    fhir_priority_display VARCHAR
-);
-
-
-INSERT INTO fhir_etl.map_encounter_priority
-    (mimic_priority, fhir_priority_code, fhir_priority_display)
-VALUES 
+CREATE OR REPLACE TABLE fhir_etl.map_encounter_priority AS
+SELECT * FROM (VALUES
     ('EU OBSERVATION', 'R', 'routine'),
     ('URGENT', 'UR', 'urgent'), -- ambulatory captures outpatient
     ('ELECTIVE', 'EL', 'elective'), -- ambulatory captures outpatient
@@ -18,3 +9,4 @@ VALUES
     ('DIRECT EMER.', 'EM', 'emergency'),
     ('OBSERVATION ADMIT', 'R', 'routine'),
     ('EW EMER.', 'EM', 'emergency')
+) AS t(mimic_priority, fhir_priority_code, fhir_priority_display);

@@ -1,0 +1,20 @@
+{
+  "paths": {
+    "code.coding[].code": {
+      "changed": 509,
+      "reason": "kind-lab/mimic-profiles#31: ICD-9-CM and ICD-10-CM codes are written in their standard form with the decimal point, as HL7 Terminology requires; codes of three characters (four for ICD-9-CM E codes) are unchanged."
+    },
+    "code.coding[].display": {
+      "changed": 105,
+      "reason": "kind-lab/mimic-profiles#31: the display is the d_icd_diagnoses long title where the code is there, whereas the MIMIC code system took the byte-wise greatest of that title and the MIMIC-IV-ED icd_title, which here was the ED title."
+    },
+    "code.coding[].system": {
+      "changed": 545,
+      "reason": "kind-lab/mimic-profiles#31: diagnoses are coded with http://hl7.org/fhir/sid/icd-9-cm and http://hl7.org/fhir/sid/icd-10-cm instead of the MIMIC copies of those code systems."
+    },
+    "code.coding[].version": {
+      "added": 296,
+      "reason": "kind-lab/mimic-profiles#31: ICD-10-CM codings carry the earliest release that contains the code, from data/icd10_versions.csv."
+    }
+  }
+}

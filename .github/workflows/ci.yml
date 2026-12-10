@@ -1,0 +1,39 @@
+# Lints the code and runs the tests, which build the open demo dataset and
+# compare the output with the published MIMIC-IV Clinical Database Demo on FHIR.
+#
+# Author: John Grimes
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Cache the demo datasets
+        uses: actions/cache@v6
+        with:
+          path: tests/data
+          key: demo-data-${{ hashFiles('scripts/download_demo.sh') }}
+
+      - name: Download the demo datasets
+        run: scripts/download_demo.sh
+
+      - name: Test
+        run: uv run pytest

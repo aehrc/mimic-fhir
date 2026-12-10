@@ -1,15 +1,5 @@
-DROP TABLE IF EXISTS fhir_etl.map_race_omb;
-CREATE TABLE fhir_etl.map_race_omb(
-    mimic_race         VARCHAR NOT NULL,
-    fhir_race_omb_display   VARCHAR NOT NULL,
-    fhir_race_omb_code      VARCHAR NOT NULL,
-    fhir_system             VARCHAR NOT NULL
-);
-
-
-INSERT INTO fhir_etl.map_race_omb
-    (mimic_race, fhir_race_omb_display, fhir_race_omb_code, fhir_system)
-VALUES 
+CREATE OR REPLACE TABLE fhir_etl.map_race_omb AS
+SELECT * FROM (VALUES
     ('BLACK/AFRICAN', 'Black or African American', '2054-5', 'urn:oid:2.16.840.1.113883.6.238'),
     ('MULTIPLE RACE/ETHNICITY', 'other', 'OTH', 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor'),
     ('WHITE - OTHER EUROPEAN', 'White', '2106-3', 'urn:oid:2.16.840.1.113883.6.238'),
@@ -42,4 +32,5 @@ VALUES
     ('PATIENT DECLINED TO ANSWER', 'asked but unknown', 'ASKU', 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor'),
     ('UNABLE TO OBTAIN', 'unknown', 'UNK', 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor'),
     ('UNKNOWN', 'unknown', 'UNK', 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor'),
-    ('OTHER', 'unknown', 'UNK', 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor');
+    ('OTHER', 'unknown', 'UNK', 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor')
+) AS t(mimic_race, fhir_race_omb_display, fhir_race_omb_code, fhir_system);
