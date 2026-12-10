@@ -74,6 +74,29 @@ SELECT
             CASE WHEN ce_VALUENUM IS NULL THEN
                 ce_VALUE
             ELSE NULL END
+        -- When a row has both a number and text, valueQuantity takes the number and
+        -- the text would otherwise be lost. For some items the text carries meaning
+        -- that the number does not: itemid 223900 (GCS - Verbal Response) records both
+        -- 'No Response-ETT' and 'No Response' as 1. The text is carried in a component
+        -- with the same code as the observation, unless it is just the number restated
+        -- (e.g. '87' for 87).
+        , 'component':
+            CASE WHEN ce_VALUENUM IS NOT NULL AND ce_VALUE IS NOT NULL
+                   AND CASE WHEN regexp_full_match(ce_VALUE, '\s*-?\d+(\.\d+)?\s*')
+                            THEN CAST(ce_VALUE AS DOUBLE) IS DISTINCT FROM CAST(ce_VALUENUM AS DOUBLE)
+                            ELSE TRUE END
+            THEN
+                [{
+                    'code': {
+                        'coding': [{
+                            'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-chartevents-d-items'
+                            , 'code': ce_ITEMID
+                            , 'display': di_LABEL
+                        }]
+                    }
+                    , 'valueString': ce_VALUE
+                }]
+            ELSE NULL END
         , 'referenceRange':
             CASE WHEN di_LOWNORMALVALUE IS NOT NULL OR di_HIGHNORMALVALUE IS NOT NULL THEN
                 [{
