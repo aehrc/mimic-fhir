@@ -1,12 +1,7 @@
 -- Generate the unique set of units across all tables in MIMIC
 -- Potentially map to the fhir units codesystem - http://unitsofmeasure.org
 
-DROP TABLE IF EXISTS fhir_trm.cs_units;
-CREATE TABLE fhir_trm.cs_units(
-    code      VARCHAR NOT NULL
-);
-
-
+CREATE OR REPLACE TABLE fhir_trm.cs_units(code) AS
 WITH mimic_units AS (
     -- Medication Administration hospital units
     SELECT DISTINCT TRIM(dose_given_unit) AS unit FROM mimiciv_hosp.emar_detail
@@ -38,9 +33,8 @@ WITH mimic_units AS (
     SELECT DISTINCT TRIM(dose_unit_rx) AS unit FROM mimiciv_hosp.prescriptions p
 
 )
-INSERT INTO fhir_trm.cs_units
 SELECT DISTINCT unit
 FROM mimic_units
 WHERE 
     unit IS NOT NULL 
-    AND unit != ''
+    AND unit != '';

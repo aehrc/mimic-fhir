@@ -145,3 +145,9 @@ tutorial/pathling/output
 *mimiciv*
 *hapi-fhir-jpaserver-starter*
 *local_mimic_fhir_files*
+
+# Demo data downloaded by scripts/download_demo.sh
+tests/data/
+
+# Build output
+output/

@@ -1,12 +1,6 @@
 -- Descriptions for each of the CodeSystems
 
-DROP TABLE IF EXISTS fhir_trm.cs_descriptions;
-CREATE TABLE fhir_trm.cs_descriptions(
-    codesystem    VARCHAR NOT NULL,
-    description   VARCHAR 
-);
-
-INSERT INTO fhir_trm.cs_descriptions(codesystem, description)
+CREATE OR REPLACE TABLE fhir_trm.cs_descriptions(codesystem, description) AS
 VALUES  
       ('admission_class', 'The admission class for MIMIC')
     , ('admission_type', 'The admission type for MIMIC')
@@ -46,4 +40,4 @@ VALUES
     , ('procedure_icd10', 'The procedure ICD10 codes for MIMIC')
     , ('services', 'The hospital services for MIMIC')
     , ('spec_type_desc', 'The specimen type codes for microbiologyevents')
-    , ('units', 'The units used throughout MIMIC')
+    , ('units', 'The units used throughout MIMIC');

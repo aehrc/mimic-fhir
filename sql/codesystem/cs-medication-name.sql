@@ -1,11 +1,7 @@
 -- Medication name CodeSystem
 -- Medication names from the pharmacy and prescriptions table, used when no other identifier is available
 
-DROP TABLE IF EXISTS fhir_trm.cs_medication_name;
-CREATE TABLE fhir_trm.cs_medication_name(
-    code      VARCHAR NOT NULL
-);
-
+CREATE OR REPLACE TABLE fhir_trm.cs_medication_name(code) AS
 WITH medication_name AS (
     -- prescription names are fully captured in pharmacy currently, but keeping incase this changes in future
     SELECT DISTINCT TRIM(REGEXP_REPLACE(drug, '\s+', ' ', 'g')) AS code 
@@ -26,11 +22,8 @@ WITH medication_name AS (
         LEFT JOIN mimiciv_hosp.emar em
             ON emd.emar_id = em.emar_id
 )
-
-INSERT INTO fhir_trm.cs_medication_name
 SELECT code
 FROM medication_name
 WHERE 
     code IS NOT NULL 
-    AND code != ''
-
+    AND code != '';

@@ -1,0 +1,16 @@
+{
+  "paths": {
+    "effectiveDateTime": {
+      "changed": 2,
+      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+    },
+    "effectivePeriod.end": {
+      "changed": 1,
+      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+    },
+    "effectivePeriod.start": {
+      "changed": 1,
+      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+    }
+  }
+}

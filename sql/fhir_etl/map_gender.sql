@@ -1,13 +1,5 @@
-DROP TABLE IF EXISTS fhir_etl.map_gender;
-CREATE TABLE fhir_etl.map_gender(
-  	mimic_gender VARCHAR NOT NULL,
-    fhir_gender VARCHAR NOT NULL
-);
-
-
-INSERT INTO fhir_etl.map_gender
-	(mimic_gender, fhir_gender)
-VALUES 
-	('F', 'female'),
-	('M', 'male')
-
+CREATE OR REPLACE TABLE fhir_etl.map_gender AS
+SELECT * FROM (VALUES
+    ('F', 'female'),
+    ('M', 'male')
+) AS t(mimic_gender, fhir_gender);

@@ -4,14 +4,7 @@
 -- FUTURE: fhir should have all these codes in the terminology server, but only have fragmented version.
 --         So can swap to the fhir version when it is complete
 
-
-DROP TABLE IF EXISTS fhir_trm.cs_diagnosis_icd9;
-CREATE TABLE fhir_trm.cs_diagnosis_icd9(
-    code      VARCHAR PRIMARY KEY,
-    display   VARCHAR NOT NULL
-);
-
-
+CREATE OR REPLACE TABLE fhir_trm.cs_diagnosis_icd9(code, display) AS
 WITH icd9_codes AS (
     SELECT 
         DISTINCT TRIM(diag.icd_code) AS code
@@ -32,10 +25,8 @@ WITH icd9_codes AS (
         mimiciv_ed.diagnosis eddg
     WHERE icd_version = 9   
 )
-INSERT INTO fhir_trm.cs_diagnosis_icd9
 SELECT 
     code
     , MAX(display) -- sometimes display IS slightly different (caps or lowercase)
 FROM icd9_codes
-GROUP BY code
-
+GROUP BY code;

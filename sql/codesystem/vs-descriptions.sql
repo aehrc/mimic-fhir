@@ -1,12 +1,6 @@
 -- Descriptions for each of the ValueSets
 
-DROP TABLE IF EXISTS fhir_trm.vs_descriptions;
-CREATE TABLE fhir_trm.vs_descriptions(
-    valueset      VARCHAR NOT NULL,
-    description   VARCHAR
-);
-
-INSERT INTO fhir_trm.vs_descriptions(valueset, description)
+CREATE OR REPLACE TABLE fhir_trm.vs_descriptions(valueset, description) AS
 VALUES
     ('admission_class', 'The admission class for MIMIC')
     , ('admission_type', 'The admission type for MIMIC')
@@ -41,4 +35,4 @@ VALUES
     , ('procedureevents_d_items', 'The procedure item codes used in the ICU for MIMIC')
     , ('services', 'The hospital services for MIMIC')
     , ('specimen_type', 'The specimen type codes for both lab and micro specimen for MIMIC')
-    , ('units', 'The units used throughout MIMIC')
+    , ('units', 'The units used throughout MIMIC');
