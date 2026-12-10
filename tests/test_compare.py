@@ -262,3 +262,46 @@ def test_text_that_looks_like_a_number_is_not_marked(con, tmp_path):
     # Only JSON numbers are compared by value. A string is compared as written.
     report = run(con, tmp_path, [{"id": "a", "code": "7.40"}], [{"id": "a", "code": "7.4"}])
     assert report["paths"] == {"code": {"changed": 1}}
+
+
+def test_text_that_looks_like_a_json_field_is_left_alone(con, tmp_path):
+    # Strings that contain quotes, colons and numbers must not be mistaken for
+    # fields with numeric values. Each of these lines is valid JSON.
+    resources = [
+        {"id": "a", "text": 'a": 5, b'},
+        {"id": "b", "key": ": 5, text"},
+        {"id": "c", "text": '{"value": 7.40}', "value": 7.40},
+        {"id": "d", "text": "ends with a backslash\\", "value": 1},
+    ]
+    report = run(con, tmp_path, resources, resources)
+    assert report["invalid_lines"] == {"reference": 0, "candidate": 0}
+    assert report["matched"] == 4
+    assert report["paths"] == {}
+
+
+def test_numbers_in_a_list_are_compared_as_written(con, tmp_path):
+    reference = tmp_path / "reference.ndjson"
+    candidate = tmp_path / "candidate.ndjson"
+    reference.write_text('{"id": "a", "values": [1.50, 2]}\n{"id": "b", "values": [1, 2]}\n')
+    candidate.write_text('{"id": "a", "values": [1.5, 2]}\n{"id": "b", "values": [1, 3]}\n')
+    report = compare_files(con, reference, candidate)
+    assert report["paths"] == {"values[]": {"changed": 1, "reformatted": 1}}
+
+
+def test_numbers_are_read_the_same_way_beside_text_that_looks_like_a_field(con, tmp_path):
+    # A line with awkward text is read by a slower method. Its numbers must be
+    # compared in the same way as those of any other line.
+    awkward = 'a": 5, b'
+    reference = [
+        {"id": "a", "text": awkward, "value": 7.5},
+        {"id": "b", "text": awkward, "value": 7.5},
+        {"id": "c", "text": awkward, "values": [1, 2]},
+    ]
+    candidate = [
+        {"id": "a", "text": "plain", "value": 7.5},
+        {"id": "b", "text": awkward, "value": 8},
+        {"id": "c", "text": awkward, "values": [1, 2]},
+    ]
+    report = run(con, tmp_path, reference, candidate)
+    assert report["invalid_lines"] == {"reference": 0, "candidate": 0}
+    assert report["paths"] == {"text": {"changed": 1}, "value": {"changed": 1}}

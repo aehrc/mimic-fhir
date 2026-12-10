@@ -21,12 +21,25 @@ _KINDS = ("added", "removed", "changed", "reordered", "reformatted")
 
 # DuckDB reads a JSON number as a DOUBLE, which loses the way that it was
 # written (7.40 becomes 7.4). So that a change in the text of a number can be
-# reported, each number that is the value of a field is turned into a string
-# before the line is parsed, with this character in front of it to mark it as a
-# number.
+# reported, each number is turned into a string before the line is parsed, with
+# this character in front of it to mark it as a number.
 _NUMBER_MARK = "\x01"
-_NUMBER_PATTERN = r'("\s*:\s*)(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(\s*[,}])'
-_NUMBER_REPLACEMENT = r'\1"\\u0001\2"\3'
+_NUMBER = r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"
+# A number that follows the colon of a field, or the start or a comma of a list.
+# Text within a string can also match this, in which case the quotes that are put
+# around the number end the string early and the line is no longer valid JSON.
+_FIELD_PATTERN = rf'((?:"\s*:|[\[,])\s*)({_NUMBER})'
+_FIELD_REPLACEMENT = r'\1"\\u0001\2"'
+# For a line that the pattern above spoils, this slower pattern is used. It
+# matches every string and every number, so that a number within a string is
+# never matched on its own. The replacement puts a delimiter on each side of the
+# number, which leaves two delimiters after a string. A valid line of JSON cannot
+# contain the delimiter, as control characters are escaped.
+_DELIMITER = "\x02"
+_TOKEN_PATTERN = rf'("(?:[^"\\]|\\.)*")|({_NUMBER})'
+_TOKEN_REPLACEMENT = rf"\1{_DELIMITER}\2{_DELIMITER}"
+_DELIMITED_PATTERN = f"{_DELIMITER}([^{_DELIMITER}]*){_DELIMITER}"
+_DELIMITED_REPLACEMENT = r'"\\u0001\1"'
 _MAX_LINE_SIZE = 104857600
 
 Path_ = tuple[str, ...]
@@ -135,16 +148,33 @@ def _read(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> int:
         column: _structure(dtype)
         for column, dtype in zip(inferred.columns, inferred.types, strict=True)
     }
-    # Each line is read as a single text column, with no quoting or escaping.
+    slow = (
+        "regexp_replace(replace(regexp_replace(line, $token, $delimit, 'g'), $empty, ''), "
+        "$delimited, $mark, 'g')"
+    )
+    # Each line is read as a single text column, with no quoting or escaping. A
+    # line that is not valid JSON becomes a null.
     con.execute(
         f"CREATE OR REPLACE TEMP TABLE {table} AS "
-        "SELECT unnest(from_json(CASE WHEN json_valid(line) THEN line END, ?)) FROM ("
-        "SELECT regexp_replace(line, ?, ?, 'g') AS line "
-        "FROM read_csv(?, columns = {'line': 'VARCHAR'}, header = false, delim = '\x1f', "
+        "SELECT unnest(from_json(CASE WHEN json_valid(fast) THEN fast "
+        "WHEN NOT json_valid(line) THEN NULL "
+        f"WHEN json_valid({slow}) THEN {slow} "
+        "ELSE error('Could not mark the numbers in a line of ' || $path) END, $structure)) "
+        "FROM (SELECT line, regexp_replace(line, $field, $quote, 'g') AS fast "
+        "FROM read_csv($path, columns = {'line': 'VARCHAR'}, header = false, delim = '\x1f', "
         f"quote = '', escape = '', max_line_size = {_MAX_LINE_SIZE}))",
-        [json.dumps(structure), _NUMBER_PATTERN, _NUMBER_REPLACEMENT, str(path)],
+        {
+            "field": _FIELD_PATTERN,
+            "quote": _FIELD_REPLACEMENT,
+            "token": _TOKEN_PATTERN,
+            "delimit": _TOKEN_REPLACEMENT,
+            "empty": _DELIMITER * 2,
+            "delimited": _DELIMITED_PATTERN,
+            "mark": _DELIMITED_REPLACEMENT,
+            "structure": json.dumps(structure),
+            "path": str(path),
+        },
     )
-    # A line that is not valid JSON is read as a row of nulls.
     invalid = con.execute(f"SELECT count(*) FROM {table} WHERE id IS NULL").fetchone()[0]
     con.execute(f"DELETE FROM {table} WHERE id IS NULL")
     return invalid
