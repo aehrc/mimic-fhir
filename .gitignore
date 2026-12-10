@@ -151,3 +151,6 @@ tests/data/
 
 # Build output
 output/
+
+# RxNav response cache for scripts/build_ndc_map.py
+.cache/

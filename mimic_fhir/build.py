@@ -15,6 +15,7 @@ import duckdb
 from mimic_fhir.render import json_expression, parquet_columns
 
 SQL_DIR = Path(__file__).parent.parent / "sql"
+DATA_DIR = Path(__file__).parent.parent / "data"
 
 FORMATS = ("ndjson", "parquet")
 
@@ -50,6 +51,8 @@ SETUP_SCRIPTS = (
     "fhir_etl/map_micro_interpretation.sql",
     "fhir_etl/map_race_omb.sql",
     "fhir_etl/map_status_procedure_icu.sql",
+    "fhir_etl/map_ndc.sql",
+    "fhir_etl/map_icd10_version.sql",
 )
 
 # Scripts that create the terminology tables, from which the CodeSystem and ValueSet
@@ -208,6 +211,8 @@ def run_script(con: duckdb.DuckDBPyConnection, script: str) -> None:
         con: The connection.
         script: The path of the file, relative to the sql directory.
     """
+    # Scripts that read the lookup files refer to the data directory by this variable.
+    con.execute("SET VARIABLE data_dir = ?", [str(DATA_DIR)])
     con.execute((SQL_DIR / script).read_text())
 
 
