@@ -252,6 +252,27 @@ def load_source_tables(
     log(f"Loaded {len(tables)} source tables in {time.monotonic() - started:.1f}s")
 
 
+def prepare(
+    con: duckdb.DuckDBPyConnection, mimic_iv: Path, mimic_iv_ed: Path, log: Callable[[str], None]
+) -> None:
+    """Loads the source tables and creates the lookup and terminology tables.
+
+    Args:
+        con: The connection.
+        mimic_iv: The MIMIC-IV directory, which contains hosp and icu.
+        mimic_iv_ed: The MIMIC-IV-ED directory, which contains ed.
+        log: A function that reports progress.
+
+    Raises:
+        FileNotFoundError: If either directory lacks its module directories.
+    """
+    load_source_tables(con, mimic_iv, mimic_iv_ed, log)
+    started = time.monotonic()
+    for script in SETUP_SCRIPTS + TERMINOLOGY_SCRIPTS:
+        run_script(con, script)
+    log(f"Created the lookup and terminology tables in {time.monotonic() - started:.1f}s")
+
+
 def write_ndjson(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> None:
     """Writes a table of resources as a gzipped NDJSON file.
 
@@ -368,9 +389,7 @@ def build(
     counts: dict[str, int] = {}
     con = connect(work / "mimic.duckdb", threads, memory_limit)
     try:
-        load_source_tables(con, mimic_iv, mimic_iv_ed, log)
-        for script in SETUP_SCRIPTS + TERMINOLOGY_SCRIPTS:
-            run_script(con, script)
+        prepare(con, mimic_iv, mimic_iv_ed, log)
         for resource in RESOURCES:
             if only and resource.profile not in only:
                 continue

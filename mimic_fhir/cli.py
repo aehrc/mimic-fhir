@@ -10,6 +10,7 @@ from pathlib import Path
 
 from mimic_fhir.build import FORMATS, RESOURCES, build, connect
 from mimic_fhir.compare import compare, format_markdown
+from mimic_fhir.terminology import terminology
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -55,6 +56,35 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Keep the working database in the work directory within the output directory.",
     )
+
+    terminology_parser = commands.add_parser(
+        "terminology",
+        help="Write the CodeSystem and ValueSet resources of the implementation guide.",
+        description="The resources are generated from the terminology tables, which are "
+        "created from the source data.",
+    )
+    terminology_parser.add_argument(
+        "--mimic-iv",
+        type=Path,
+        required=True,
+        help="The MIMIC-IV directory, which contains hosp and icu.",
+    )
+    terminology_parser.add_argument(
+        "--mimic-iv-ed",
+        type=Path,
+        required=True,
+        help="The MIMIC-IV-ED directory, which contains ed.",
+    )
+    terminology_parser.add_argument(
+        "--output", type=Path, required=True, help="The output directory."
+    )
+    terminology_parser.add_argument(
+        "--date",
+        help="The date of the resources, as an ISO 8601 date and time with an offset from UTC "
+        '(e.g. "2024-06-28T13:46:38+10:00"). The current time by default.',
+    )
+    terminology_parser.add_argument("--threads", type=int, help="The number of threads to use.")
+    terminology_parser.add_argument("--memory-limit", help='The DuckDB memory limit, e.g. "24GB".')
 
     compare_parser = commands.add_parser(
         "compare",
@@ -115,6 +145,16 @@ def main(argv: list[str] | None = None) -> int:
             threads=args.threads,
             memory_limit=args.memory_limit,
             keep_work=args.keep_work,
+            log=lambda message: print(message, flush=True),
+        )
+    if args.command == "terminology":
+        terminology(
+            mimic_iv=args.mimic_iv,
+            mimic_iv_ed=args.mimic_iv_ed,
+            output=args.output,
+            date=args.date,
+            threads=args.threads,
+            memory_limit=args.memory_limit,
             log=lambda message: print(message, flush=True),
         )
     if args.command == "compare":
