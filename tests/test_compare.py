@@ -203,6 +203,26 @@ def test_directories_are_paired_by_profile_name(con, tmp_path):
         "MimicPatient"
     ]
     markdown = format_markdown(reports)
-    assert "| MimicPatient | 1 | 1 | 1 | 0 | 0 | 1 |" in markdown
+    assert "| MimicPatient | 1 | 1 | 1 | 0 | 0 | 1 | 0 | 0 |" in markdown
     assert "| MimicPatient | `gender` | 0 | 0 | 1 | 0 |" in markdown
     assert "| MimicLocation | not in the candidate directory |" in markdown
+
+
+def test_invalid_lines_are_counted_and_left_out(con, tmp_path):
+    # The PostgreSQL export wrote some lines that are not valid JSON
+    # (kind-lab/mimic-fhir#91). They cannot be compared, so they are counted.
+    reference = tmp_path / "reference.ndjson"
+    candidate = tmp_path / "candidate.ndjson"
+    reference.write_text(
+        '{"id": "a", "text": "x"}\n'
+        '{"id": "b", "text": "150-\\\\"300\\\\""}\n'
+        '{"id": "c", "text": "z"}\n'
+    )
+    candidate.write_text(
+        '{"id": "a", "text": "x"}\n{"id": "b", "text": "150-\\"300\\""}\n{"id": "c", "text": "z"}\n'
+    )
+    report = compare_files(con, reference, candidate)
+    assert report["invalid_lines"] == {"reference": 1, "candidate": 0}
+    assert (report["reference"], report["candidate"], report["matched"]) == (2, 3, 2)
+    assert (report["only_reference"], report["only_candidate"]) == (0, 1)
+    assert report["paths"] == {}

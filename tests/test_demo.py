@@ -130,6 +130,7 @@ def test_differences_from_the_published_demo_are_the_expected_ones(demo_output, 
     )
 
     assert report["duplicate_ids"] == 0
+    assert report["invalid_lines"] == {"reference": 0, "candidate": 0}
     assert (report["only_reference"], report["only_candidate"]) == (
         expected.get("only_reference", 0),
         expected.get("only_candidate", 0),

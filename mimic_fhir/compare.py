@@ -101,15 +101,25 @@ def _comparable(expr: str, path: Path_) -> str:
     )
 
 
-def _read(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> None:
-    """Reads an NDJSON file into a table, inferring its structure from every line."""
+def _read(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> int:
+    """Reads an NDJSON file into a table, inferring its structure from every line.
+
+    Returns:
+        The number of lines that are not valid JSON, or have no id, which are left
+        out of the table.
+    """
     # Dates and times are kept as text, as they are compared as written.
     con.execute(
         f"CREATE OR REPLACE TEMP TABLE {table} AS SELECT * FROM read_json(?, "
         "format = 'newline_delimited', sample_size = -1, dateformat = 'x', "
-        "timestampformat = 'x', map_inference_threshold = -1, maximum_object_size = 104857600)",
+        "timestampformat = 'x', map_inference_threshold = -1, maximum_object_size = 104857600, "
+        "ignore_errors = true)",
         [str(path)],
     )
+    # A line that is not valid JSON is read as a row of nulls.
+    invalid = con.execute(f"SELECT count(*) FROM {table} WHERE id IS NULL").fetchone()[0]
+    con.execute(f"DELETE FROM {table} WHERE id IS NULL")
+    return invalid
 
 
 def _fields(con: duckdb.DuckDBPyConnection, table: str) -> dict[Path_, tuple[str, str]]:
@@ -141,14 +151,17 @@ def compare_files(
             contain resource content.
 
     Returns:
-        A report with the resource counts and, in "paths", the number of
+        A report with the resource counts, the number of lines on each side
+        that are not valid JSON and so were left out, and, in "paths", the number of
         matched resources that differ at each element path. A value is "added"
         if only the candidate has it, "removed" if only the reference has it,
         "changed" if both have it and it differs, and "reordered" if it is a
         list with the same values in a different order.
     """
-    _read(con, "reference", reference)
-    _read(con, "candidate", candidate)
+    invalid_lines = {
+        "reference": _read(con, "reference", reference),
+        "candidate": _read(con, "candidate", candidate),
+    }
     sides = {"r": _fields(con, "reference"), "c": _fields(con, "candidate")}
     paths = sorted((set(sides["r"]) | set(sides["c"])) - {("id",)})
 
@@ -226,6 +239,7 @@ def compare_files(
         ),
         "duplicate_ids": scalar("SELECT count(*) - count(DISTINCT id) FROM reference")
         + scalar("SELECT count(*) - count(DISTINCT id) FROM candidate"),
+        "invalid_lines": invalid_lines,
         "differing": row[-1],
         "paths": report_paths,
     }
@@ -306,17 +320,18 @@ def format_markdown(reports: dict[str, dict]) -> str:
     """
     lines = [
         "| Profile | Reference | Candidate | Matched | Only in reference | Only in candidate "
-        "| Differing |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| Differing | Invalid lines in reference | Invalid lines in candidate |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, report in reports.items():
         if "missing" in report:
-            lines.append(f"| {name} | not in the {report['missing']} directory | | | | | |")
+            lines.append(f"| {name} | not in the {report['missing']} directory | | | | | | | |")
             continue
         lines.append(
             f"| {name} | {report['reference']:,} | {report['candidate']:,} | "
             f"{report['matched']:,} | {report['only_reference']:,} | "
-            f"{report['only_candidate']:,} | {report['differing']:,} |"
+            f"{report['only_candidate']:,} | {report['differing']:,} | "
+            f"{report['invalid_lines']['reference']:,} | {report['invalid_lines']['candidate']:,} |"
         )
     lines += [
         "",
