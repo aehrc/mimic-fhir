@@ -1,3 +1,8 @@
 {
-  "paths": {}
+  "paths": {
+    "valueQuantity.value": {
+      "reformatted": 990,
+      "reason": "The respiratory rate is NUMERIC(10, 4) in the PostgreSQL schema, so it was published with four decimal places (18.0000). It is now written as it is in the source file (18)."
+    }
+  }
 }

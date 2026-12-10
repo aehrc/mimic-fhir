@@ -1,5 +1,13 @@
 {
   "paths": {
+    "dosage.dose.value": {
+      "reformatted": 5701,
+      "reason": "The published number is the PostgreSQL rendering of a double precision value. It is now written as it is in the source file, which can have another digit (499.99998092651367 rather than 499.9999809265137)."
+    },
+    "dosage.rateQuantity.value": {
+      "reformatted": 3495,
+      "reason": "The published number is the PostgreSQL rendering of a double precision value. It is now written as it is in the source file, which can have another digit (499.99998092651367 rather than 499.9999809265137)."
+    },
     "effectiveDateTime": {
       "removed": 9366,
       "reason": "kind-lab/mimic-fhir#129: an administration with no rate whose start and end times differ now has an effectivePeriod instead of an effectiveDateTime."

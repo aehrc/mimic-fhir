@@ -103,7 +103,7 @@ def test_differences_are_counted_by_path_and_kind(con, tmp_path):
 
 
 def test_numbers_are_compared_by_value(con, tmp_path):
-    # 7.40 and 7.4 are the same number, as are 100 and 100.0.
+    # 7.40 and 7.4 are the same number, as are 100 and 100.0, so they are not changes.
     reference = tmp_path / "reference.ndjson"
     candidate = tmp_path / "candidate.ndjson"
     reference.write_text(
@@ -113,7 +113,12 @@ def test_numbers_are_compared_by_value(con, tmp_path):
         '{"id": "a", "value": 7.40, "count": 100.0}\n{"id": "b", "value": 2.5, "count": 1}\n'
     )
     report = compare_files(con, reference, candidate)
-    assert report["paths"] == {"value": {"changed": 1}}
+    # The numbers that are written differently are reported as such, not as changes.
+    assert report["paths"] == {
+        "value": {"changed": 1, "reformatted": 1},
+        "count": {"reformatted": 1},
+    }
+    assert report["differing"] == 1
 
 
 def test_a_change_of_json_type_is_a_difference(con, tmp_path):
@@ -226,3 +231,34 @@ def test_invalid_lines_are_counted_and_left_out(con, tmp_path):
     assert (report["reference"], report["candidate"], report["matched"]) == (2, 3, 2)
     assert (report["only_reference"], report["only_candidate"]) == (0, 1)
     assert report["paths"] == {}
+
+
+def test_a_number_written_differently_is_reformatted_not_changed(con, tmp_path):
+    # FHIR decimals carry their precision, so 18.0000 and 18 are not the same
+    # text, although they are the same value.
+    reference = tmp_path / "reference.ndjson"
+    candidate = tmp_path / "candidate.ndjson"
+    reference.write_text(
+        '{"id": "a", "valueQuantity": {"value": 18.0000}, "dose": [{"value": 5.000000353902578}]}\n'
+        '{"id": "b", "valueQuantity": {"value": 7}, "dose": [{"value": 1}]}\n'
+    )
+    candidate.write_text(
+        '{"id": "a", "valueQuantity": {"value": 18}, "dose": [{"value": 5.0000003539025784}]}\n'
+        '{"id": "b", "valueQuantity": {"value": 7}, "dose": [{"value": 2}]}\n'
+    )
+    report = compare_files(con, reference, candidate, examples=True)
+    assert report["differing"] == 1
+    assert report["paths"]["valueQuantity.value"] == {
+        "reformatted": 1,
+        "example": {"id": "a", "reference": "18.0000", "candidate": "18"},
+    }
+    assert {k: v for k, v in report["paths"]["dose[].value"].items() if k != "example"} == {
+        "changed": 1,
+        "reformatted": 1,
+    }
+
+
+def test_text_that_looks_like_a_number_is_not_marked(con, tmp_path):
+    # Only JSON numbers are compared by value. A string is compared as written.
+    report = run(con, tmp_path, [{"id": "a", "code": "7.40"}], [{"id": "a", "code": "7.4"}])
+    assert report["paths"] == {"code": {"changed": 1}}

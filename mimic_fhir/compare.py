@@ -9,29 +9,25 @@ with a count.
 Author: John Grimes
 """
 
+import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import duckdb
 from duckdb.sqltypes import DuckDBPyType
 
-_NUMERIC = {
-    "tinyint",
-    "smallint",
-    "integer",
-    "bigint",
-    "hugeint",
-    "utinyint",
-    "usmallint",
-    "uinteger",
-    "ubigint",
-    "uhugeint",
-    "float",
-    "double",
-    "decimal",
-}
 _SUFFIXES = (".ndjson.gz", ".ndjson")
-_KINDS = ("added", "removed", "changed", "reordered")
+_KINDS = ("added", "removed", "changed", "reordered", "reformatted")
+
+# DuckDB reads a JSON number as a DOUBLE, which loses the way that it was
+# written (7.40 becomes 7.4). So that a change in the text of a number can be
+# reported, each number that is the value of a field is turned into a string
+# before the line is parsed, with this character in front of it to mark it as a
+# number.
+_NUMBER_MARK = "\x01"
+_NUMBER_PATTERN = r'("\s*:\s*)(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(\s*[,}])'
+_NUMBER_REPLACEMENT = r'\1"\\u0001\2"\3'
+_MAX_LINE_SIZE = 104857600
 
 Path_ = tuple[str, ...]
 
@@ -40,19 +36,18 @@ def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _leaf_paths(dtype: DuckDBPyType, prefix: Path_ = ()) -> dict[Path_, str]:
-    """Returns the path of each primitive value within a type, with its type name.
+def _leaf_paths(dtype: DuckDBPyType, prefix: Path_ = ()) -> list[Path_]:
+    """Returns the path of each primitive value within a type.
 
     A path is a sequence of field names, with "[]" for the items of a list.
     """
     if dtype.id == "struct":
-        paths: dict[Path_, str] = {}
-        for name, child in dtype.children:
-            paths.update(_leaf_paths(child, (*prefix, name)))
-        return paths
+        return [
+            path for name, child in dtype.children for path in _leaf_paths(child, (*prefix, name))
+        ]
     if dtype.id == "list":
         return _leaf_paths(dtype.children[0][1], (*prefix, "[]"))
-    return {prefix: dtype.id}
+    return [prefix]
 
 
 def _format_path(path: Path_) -> str:
@@ -63,17 +58,23 @@ def _format_path(path: Path_) -> str:
     return text
 
 
-def _leaf_expression(
-    expr: str, path: Path_, as_number: bool, wall_clock: bool, depth: int = 0
-) -> str:
-    """Returns an expression for the values at a path, in a comparable form.
+def _structure(dtype: DuckDBPyType) -> object:
+    """Returns the structure that from_json uses to read a value, with numbers as text."""
+    if dtype.id == "struct":
+        return {name: _structure(child) for name, child in dtype.children}
+    if dtype.id == "list":
+        return [_structure(dtype.children[0][1])]
+    if dtype.id in ("boolean", "json"):
+        return dtype.id.upper()
+    return "VARCHAR"
 
-    Numbers are compared as DOUBLE, so that 7.40 equals 7.4, and everything else
-    as VARCHAR. A path that passes through lists yields a list of values.
+
+def _leaf_expression(expr: str, path: Path_, wall_clock: bool, depth: int = 0) -> str:
+    """Returns an expression for the values at a path, as text.
+
+    A path that passes through lists yields a list of values.
     """
     if not path:
-        if as_number:
-            return f"CAST({expr} AS DOUBLE)"
         text = f"CAST({expr} AS VARCHAR)"
         if wall_clock:
             # A dateTime with an offset is 25 characters long with a "T" in the
@@ -84,9 +85,9 @@ def _leaf_expression(
     token, rest = path[0], path[1:]
     if token == "[]":
         item = f"x{depth}"
-        inner = _leaf_expression(item, rest, as_number, wall_clock, depth + 1)
+        inner = _leaf_expression(item, rest, wall_clock, depth + 1)
         return f"list_transform({expr}, lambda {item}: {inner})"
-    return _leaf_expression(f"{expr}.{_quote(token)}", rest, as_number, wall_clock, depth)
+    return _leaf_expression(f"{expr}.{_quote(token)}", rest, wall_clock, depth)
 
 
 def _comparable(expr: str, path: Path_) -> str:
@@ -101,20 +102,47 @@ def _comparable(expr: str, path: Path_) -> str:
     )
 
 
+def _by_value(expr: str, is_list: bool) -> str:
+    """Returns an expression in which numbers are written in one way, so that 7.40 equals 7.4."""
+
+    def number(value: str) -> str:
+        return (
+            f"CASE WHEN {value}[1] = chr(1) "
+            f"THEN coalesce(chr(1) || CAST(TRY_CAST({value}[2:] AS DOUBLE) AS VARCHAR), {value}) "
+            f"ELSE {value} END"
+        )
+
+    return f"list_transform({expr}, lambda v: {number('v')})" if is_list else number(expr)
+
+
 def _read(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> int:
     """Reads an NDJSON file into a table, inferring its structure from every line.
+
+    Every value is read as text, apart from booleans. Numbers have a mark in
+    front of them.
 
     Returns:
         The number of lines that are not valid JSON, or have no id, which are left
         out of the table.
     """
-    # Dates and times are kept as text, as they are compared as written.
+    inferred = con.sql(
+        "SELECT * FROM read_json(?, format = 'newline_delimited', sample_size = -1, "
+        "dateformat = 'x', timestampformat = 'x', map_inference_threshold = -1, "
+        f"maximum_object_size = {_MAX_LINE_SIZE}, ignore_errors = true)",
+        params=[str(path)],
+    )
+    structure = {
+        column: _structure(dtype)
+        for column, dtype in zip(inferred.columns, inferred.types, strict=True)
+    }
+    # Each line is read as a single text column, with no quoting or escaping.
     con.execute(
-        f"CREATE OR REPLACE TEMP TABLE {table} AS SELECT * FROM read_json(?, "
-        "format = 'newline_delimited', sample_size = -1, dateformat = 'x', "
-        "timestampformat = 'x', map_inference_threshold = -1, maximum_object_size = 104857600, "
-        "ignore_errors = true)",
-        [str(path)],
+        f"CREATE OR REPLACE TEMP TABLE {table} AS "
+        "SELECT unnest(from_json(CASE WHEN json_valid(line) THEN line END, ?)) FROM ("
+        "SELECT regexp_replace(line, ?, ?, 'g') AS line "
+        "FROM read_csv(?, columns = {'line': 'VARCHAR'}, header = false, delim = '\x1f', "
+        f"quote = '', escape = '', max_line_size = {_MAX_LINE_SIZE}))",
+        [json.dumps(structure), _NUMBER_PATTERN, _NUMBER_REPLACEMENT, str(path)],
     )
     # A line that is not valid JSON is read as a row of nulls.
     invalid = con.execute(f"SELECT count(*) FROM {table} WHERE id IS NULL").fetchone()[0]
@@ -122,14 +150,14 @@ def _read(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> int:
     return invalid
 
 
-def _fields(con: duckdb.DuckDBPyConnection, table: str) -> dict[Path_, tuple[str, str]]:
-    """Returns the leaf paths of a table, each with its type and root column."""
+def _fields(con: duckdb.DuckDBPyConnection, table: str) -> set[Path_]:
+    """Returns the leaf paths of a table."""
     relation = con.sql(f"SELECT * FROM {table}")
-    paths: dict[Path_, tuple[str, str]] = {}
-    for column, dtype in zip(relation.columns, relation.types, strict=True):
-        for path, kind in _leaf_paths(dtype, (column,)).items():
-            paths[path] = (kind, column)
-    return paths
+    return {
+        path
+        for column, dtype in zip(relation.columns, relation.types, strict=True)
+        for path in _leaf_paths(dtype, (column,))
+    }
 
 
 def compare_files(
@@ -155,32 +183,39 @@ def compare_files(
         that are not valid JSON and so were left out, and, in "paths", the number of
         matched resources that differ at each element path. A value is "added"
         if only the candidate has it, "removed" if only the reference has it,
-        "changed" if both have it and it differs, and "reordered" if it is a
-        list with the same values in a different order.
+        "changed" if both have it and it differs, "reordered" if it is a list
+        with the same values in a different order, and "reformatted" if it is
+        the same number written differently (e.g. 7.40 and 7.4). "differing" is
+        the number of resources with a value that was added, removed or changed.
     """
     invalid_lines = {
         "reference": _read(con, "reference", reference),
         "candidate": _read(con, "candidate", candidate),
     }
     sides = {"r": _fields(con, "reference"), "c": _fields(con, "candidate")}
-    paths = sorted((set(sides["r"]) | set(sides["c"])) - {("id",)})
+    paths = sorted((sides["r"] | sides["c"]) - {("id",)})
 
+    # For each path, the matched table has the values on each side with numbers
+    # compared by value (r and c), the values as written (rw and cw), and
+    # whether the values as written differ (w).
     selects = []
     for index, path in enumerate(paths):
-        kinds = [sides[side][path][0] for side in sides if path in sides[side]]
-        as_number = all(kind in _NUMERIC for kind in kinds)
+        is_list = "[]" in path
+        written = {}
         for side in sides:
             if path in sides[side]:
-                leaf = _leaf_expression(
-                    f"{side}.{_quote(path[0])}", path[1:], as_number, wall_clock
-                )
-                selects.append(f"{_comparable(leaf, path)} AS {side}{index}")
+                leaf = _leaf_expression(f"{side}.{_quote(path[0])}", path[1:], wall_clock)
+                written[side] = _comparable(leaf, path)
             else:
-                selects.append(f"NULL AS {side}{index}")
+                written[side] = "NULL"
+            selects.append(f"{_by_value(written[side], is_list)} AS {side}{index}")
+            if examples:
+                selects.append(f"{written[side]} AS {side}w{index}")
+        selects.append(f"{written['r']} IS DISTINCT FROM {written['c']} AS w{index}")
     con.execute(
-        "CREATE OR REPLACE TEMP TABLE matched AS SELECT CAST(r.id AS VARCHAR) AS id"
+        "CREATE OR REPLACE TEMP TABLE matched AS SELECT r.id AS id"
         + "".join(f", {select}" for select in selects)
-        + " FROM reference r JOIN candidate c ON CAST(r.id AS VARCHAR) = CAST(c.id AS VARCHAR)"
+        + " FROM reference r JOIN candidate c ON r.id = c.id"
     )
 
     def conditions(index: int, is_list: bool) -> dict[str, str]:
@@ -192,6 +227,7 @@ def compare_files(
             "changed": f"{r} IS NOT NULL AND {c} IS NOT NULL AND {r} IS DISTINCT FROM {c} "
             f"AND NOT ({same_items})",
             "reordered": f"{r} IS DISTINCT FROM {c} AND ({same_items})",
+            "reformatted": f"{r} IS NOT DISTINCT FROM {c} AND w{index}",
         }
 
     aggregates = ["count(*)"]
@@ -199,26 +235,33 @@ def compare_files(
     for index, path in enumerate(paths):
         for kind, condition in conditions(index, "[]" in path).items():
             aggregates.append(f"count(*) FILTER (WHERE {condition})")
-            if kind != "reordered":
+            if kind not in ("reordered", "reformatted"):
                 differs.append(f"({condition})")
     aggregates.append(f"count(*) FILTER (WHERE {' OR '.join(differs) or 'false'})")
     row = con.execute(f"SELECT {', '.join(aggregates)} FROM matched").fetchone()
 
+    def unmark(value: object) -> object:
+        """Removes the number mark from an example."""
+        if isinstance(value, list):
+            return [unmark(item) for item in value]
+        return value.replace(_NUMBER_MARK, "") if isinstance(value, str) else value
+
     report_paths: dict[str, dict] = {}
+    size = len(_KINDS)
     for index, path in enumerate(paths):
-        counts = dict(zip(_KINDS, row[1 + index * 4 : 5 + index * 4], strict=True))
+        counts = dict(zip(_KINDS, row[1 + index * size : 1 + (index + 1) * size], strict=True))
         if not any(counts.values()):
             continue
         entry: dict = {kind: count for kind, count in counts.items() if count}
         if examples:
             where = " OR ".join(f"({c})" for c in conditions(index, "[]" in path).values())
             example = con.execute(
-                f"SELECT id, r{index}, c{index} FROM matched WHERE {where} ORDER BY id LIMIT 1"
+                f"SELECT id, rw{index}, cw{index} FROM matched WHERE {where} ORDER BY id LIMIT 1"
             ).fetchone()
             entry["example"] = {
                 "id": example[0],
-                "reference": example[1],
-                "candidate": example[2],
+                "reference": unmark(example[1]),
+                "candidate": unmark(example[2]),
             }
         report_paths[_format_path(path)] = entry
 
@@ -230,12 +273,10 @@ def compare_files(
         "candidate": scalar("SELECT count(*) FROM candidate"),
         "matched": row[0],
         "only_reference": scalar(
-            "SELECT count(*) FROM reference r ANTI JOIN candidate c "
-            "ON CAST(r.id AS VARCHAR) = CAST(c.id AS VARCHAR)"
+            "SELECT count(*) FROM reference r ANTI JOIN candidate c ON r.id = c.id"
         ),
         "only_candidate": scalar(
-            "SELECT count(*) FROM candidate c ANTI JOIN reference r "
-            "ON CAST(r.id AS VARCHAR) = CAST(c.id AS VARCHAR)"
+            "SELECT count(*) FROM candidate c ANTI JOIN reference r ON r.id = c.id"
         ),
         "duplicate_ids": scalar("SELECT count(*) - count(DISTINCT id) FROM reference")
         + scalar("SELECT count(*) - count(DISTINCT id) FROM candidate"),
@@ -335,8 +376,8 @@ def format_markdown(reports: dict[str, dict]) -> str:
         )
     lines += [
         "",
-        "| Profile | Path | Added | Removed | Changed | Reordered |",
-        "|---|---|---:|---:|---:|---:|",
+        "| Profile | Path | Added | Removed | Changed | Reordered | Reformatted |",
+        "|---|---|---:|---:|---:|---:|---:|",
     ]
     for name, report in reports.items():
         for path, counts in report.get("paths", {}).items():
