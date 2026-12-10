@@ -19,6 +19,9 @@ DATA_DIR = Path(__file__).parent.parent / "data"
 
 FORMATS = ("ndjson", "parquet")
 
+# The smallest number of rows that is worth writing as a separate part of an NDJSON file.
+_MIN_ROWS_PER_PART = 100_000
+
 
 @dataclass(frozen=True)
 class Resource:
@@ -273,9 +276,12 @@ def prepare(
 def write_ndjson(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> None:
     """Writes a table of resources as a gzipped NDJSON file.
 
-    DuckDB compresses a single output file on one thread, so each thread writes
-    its own file and the files are then joined. A gzip file can contain several
-    members, so the result is a valid gzip file.
+    DuckDB compresses an output file on one thread, so the rows are divided
+    into ranges that are written concurrently, each to its own file, and the
+    files are then joined. A gzip file can contain several members, so the
+    result is a valid gzip file. Each range is written as a stream, which keeps
+    the memory that is used small. (The PER_THREAD_OUTPUT option of COPY also
+    writes in parallel, but it uses far more memory than the size of the data.)
 
     Args:
         con: The connection.
@@ -283,17 +289,29 @@ def write_ndjson(con: duckdb.DuckDBPyConnection, table: str, path: Path) -> None
         path: The file to write.
     """
     dtype = con.sql(f"SELECT fhir FROM {table}").types[0]
+    rows = con.execute(f"SELECT coalesce(max(rowid) + 1, 0) FROM {table}").fetchone()[0]
+    threads = con.execute("SELECT current_setting('threads')").fetchone()[0]
+    count = max(1, min(threads, -(-rows // _MIN_ROWS_PER_PART)))
+    size = -(-rows // count)
     parts = path.with_name(path.name + ".parts")
     shutil.rmtree(parts, ignore_errors=True)
-    # Each row is one line of JSON text, written as it is. The CSV writer is
-    # used with quoting and escaping turned off.
-    con.execute(
-        f"COPY (SELECT {json_expression('fhir', dtype)} FROM {table}) TO '{parts}' "
-        "(FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '\x1f', "
-        "COMPRESSION gzip, PER_THREAD_OUTPUT true)"
-    )
+    parts.mkdir()
+
+    def write_part(index: int) -> Path:
+        part = parts / f"{index:04d}.gz"
+        # Each row is one line of JSON text, written as it is. The CSV writer
+        # is used with quoting and escaping turned off.
+        con.cursor().execute(
+            f"COPY (SELECT {json_expression('fhir', dtype)} FROM {table} "
+            f"WHERE rowid >= {index * size} AND rowid < {(index + 1) * size}) TO '{part}' "
+            "(FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '\x1f', COMPRESSION gzip)"
+        )
+        return part
+
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        written = list(pool.map(write_part, range(count)))
     with path.open("wb") as output:
-        for part in sorted(parts.iterdir()):
+        for part in written:
             with part.open("rb") as source:
                 shutil.copyfileobj(source, output)
     shutil.rmtree(parts)
