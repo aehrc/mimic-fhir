@@ -5,8 +5,13 @@
       "reason": "The PostgreSQL jsonb_agg of hcpcsevents had no ORDER BY, so the published order (which matches neither seq_num, file nor code order) was arbitrary; the port orders the types by seq_num."
     },
     "type[].coding[].display": {
-      "reordered": 11,
-      "reason": "The PostgreSQL jsonb_agg of hcpcsevents had no ORDER BY, so the published order (which matches neither seq_num, file nor code order) was arbitrary; the port orders the types by seq_num."
+      "removed": 12,
+      "changed": 6,
+      "reason": "kind-lab/mimic-profiles#31: CPT codings have no display, because MIMIC-IV describes a CPT code by the name of its section; where an encounter also has HCPCS Level II codings, the arbitrary published order makes the remaining displays show as changed rather than reordered."
+    },
+    "type[].coding[].system": {
+      "changed": 41,
+      "reason": "kind-lab/mimic-profiles#31: hcpcsevents codes are coded with CPT (http://www.ama-assn.org/go/cpt) or HCPCS Level II (http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets) by the format of the code, instead of the MIMIC copy mimic-hcpcs-cd."
     }
   }
 }

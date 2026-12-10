@@ -28,10 +28,17 @@ WITH transfer_locations AS (
         adm.hadm_id
         , list(
             {
+                -- CPT or HCPCS Level II, by the format of the code
+                -- (kind-lab/mimic-profiles#31). MIMIC-IV describes a CPT code
+                -- by the name of its section, which is not a display of the
+                -- code, so only HCPCS Level II codes have a display.
                 'coding': [{
-                    'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-hcpcs-cd'
+                    'system': hcpcs_system(cpt.hcpcs_cd)
                     , 'code': cpt.hcpcs_cd
-                    , 'display': cpt.short_description
+                    , 'display': CASE
+                        WHEN hcpcs_system(cpt.hcpcs_cd) = 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'
+                        THEN cpt.short_description
+                    END
                 }]
             }
         ORDER BY cpt.seq_num, cpt.hcpcs_cd) AS cpt_ARRAY

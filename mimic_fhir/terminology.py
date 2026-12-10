@@ -33,11 +33,8 @@ CODED_VALUESETS = frozenset(
         "admission_class",
         "admission_type",
         "datetimeevents_d_items",
-        "diagnosis_icd",
-        "encounter_type",
         "medication",
         "outputevents_d_items",
-        "procedure_icd",
         "procedureevents_d_items",
         "specimen_type",
     }

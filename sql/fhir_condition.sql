@@ -4,19 +4,19 @@
 CREATE OR REPLACE TABLE mimic_fhir.condition AS
 WITH fhir_condition AS (
     SELECT
+        -- Standard code systems, with the codes in their standard format
+        -- (kind-lab/mimic-profiles#31)
         CASE WHEN diag.icd_version = 9
-            THEN cs_diagnosis_icd9.code
-            ELSE cs_diagnosis_icd10.code
+            THEN icd9_diagnosis_code(diag.icd_code)
+            ELSE icd10_cm_code(diag.icd_code)
         END AS diag_ICD_CODE
-        , CASE WHEN diag.icd_version = 9
-            THEN cs_diagnosis_icd9.display
-            ELSE cs_diagnosis_icd10.display
-        END AS icd_DISPLAY
+        , icd.long_title AS icd_DISPLAY
         , diag.icd_version AS diag_ICD_VERSION
         , CASE WHEN diag.icd_version = 9 
-            THEN 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-diagnosis-icd9' 
-            ELSE 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-diagnosis-icd10'
+            THEN 'http://hl7.org/fhir/sid/icd-9-cm' 
+            ELSE 'http://hl7.org/fhir/sid/icd-10-cm'
         END AS diag_ICD_SYSTEM
+        , icd10.version AS diag_CODE_SYSTEM_VERSION
 
         -- reference uuids
         , uuid_v5(ns_condition.uuid, diag.hadm_id || '-' || diag.seq_num || '-' || diag.icd_code) as uuid_DIAGNOSIS
@@ -28,15 +28,11 @@ WITH fhir_condition AS (
             ON diag.icd_code = icd.icd_code
             AND diag.icd_version = icd.icd_version
 
-        -- code systems : join to fhir-trm cs_diagnosis_icd9 and cs_diagnosis_icd10
-        LEFT OUTER JOIN fhir_trm.cs_diagnosis_icd9 AS cs_diagnosis_icd9
-            ON TRIM(diag.icd_code) = cs_diagnosis_icd9.code
-            AND diag.icd_version = 9
-
-        LEFT OUTER JOIN fhir_trm.cs_diagnosis_icd10 AS cs_diagnosis_icd10
-            ON TRIM(diag.icd_code) = cs_diagnosis_icd10.code
+        -- the earliest ICD-10-CM release that contains the code
+        LEFT JOIN fhir_etl.map_icd10_version icd10
+            ON icd10.system = 'http://hl7.org/fhir/sid/icd-10-cm'
+            AND icd10.code = TRIM(diag.icd_code)
             AND diag.icd_version = 10
-
 
         -- UUID namespaces
         LEFT JOIN fhir_etl.uuid_namespace ns_encounter 
@@ -66,6 +62,7 @@ SELECT
         , 'code': {
             'coding': [{
                 'system': diag_ICD_SYSTEM
+                , 'version': diag_CODE_SYSTEM_VERSION
                 , 'code': diag_ICD_CODE
                 , 'display': icd_DISPLAY
             }]

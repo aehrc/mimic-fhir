@@ -47,3 +47,47 @@ CREATE OR REPLACE MACRO fhir_decimal_text(x) AS
 CREATE OR REPLACE MACRO fhir_decimal(x) AS
     CASE WHEN x IS NULL THEN NULL
     ELSE {'__decimal': fhir_decimal_text(CAST(x AS VARCHAR))} END;
+
+-- Codes of the standard code systems (kind-lab/mimic-profiles#31). MIMIC-IV
+-- records ICD codes without the decimal point, and HL7 Terminology requires
+-- them with it ("ICD codes SHALL be represented with the period included",
+-- https://terminology.hl7.org/ICD.html).
+
+-- A code with a decimal point inserted after the first n characters, with any
+-- surrounding spaces removed. A code of n characters or fewer has nothing
+-- after the point, so it is left without one.
+CREATE OR REPLACE MACRO icd_insert_point(code, n) AS
+    CASE WHEN length(trim(code)) > n
+        THEN left(trim(code), n) || '.' || substr(trim(code), n + 1)
+        ELSE trim(code)
+    END;
+
+-- An ICD-9-CM diagnosis code. The point follows the third character (401.9,
+-- V46.2), or the fourth in the E codes for external causes (E880.9).
+CREATE OR REPLACE MACRO icd9_diagnosis_code(code) AS
+    icd_insert_point(code, CASE WHEN starts_with(trim(code), 'E') THEN 4 ELSE 3 END);
+
+-- An ICD-9-CM procedure code (volume 3), in which the point follows the second
+-- character (38.93).
+CREATE OR REPLACE MACRO icd9_procedure_code(code) AS icd_insert_point(code, 2);
+
+-- An ICD-10-CM code, in which the point follows the third character (A02.1).
+-- ICD-10-PCS codes have no point and are used as MIMIC-IV records them.
+CREATE OR REPLACE MACRO icd10_cm_code(code) AS icd_insert_point(code, 3);
+
+-- The system of a code in hcpcsevents, which holds both HCPCS Level I (CPT)
+-- and HCPCS Level II codes. CPT codes are five digits (Category I), or four
+-- digits followed by F (Category II), T (Category III), U (Proprietary
+-- Laboratory Analyses) or M (Administrative MAAA), as described in
+-- https://terminology.hl7.org/CPT.html. HCPCS Level II codes are a letter
+-- followed by four digits, as described in the CMS HCPCS Level II coding
+-- procedures. Anything else is an error.
+CREATE OR REPLACE MACRO hcpcs_system(code) AS
+    CASE
+        WHEN code IS NULL THEN NULL
+        WHEN regexp_full_match(code, '[0-9]{5}|[0-9]{4}[FTUM]')
+            THEN 'http://www.ama-assn.org/go/cpt'
+        WHEN regexp_full_match(code, '[A-Z][0-9]{4}')
+            THEN 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'
+        ELSE error('Not a CPT or HCPCS Level II code: ' || code)
+    END;
