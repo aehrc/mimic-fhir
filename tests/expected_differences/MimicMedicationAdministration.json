@@ -1,8 +1,32 @@
 {
   "paths": {
+    "category.coding[].code": {
+      "added": 1459,
+      "reason": "kind-lab/mimic-fhir#130: the order type of an IV therapy or TPN order is carried in category rather than in medication[x]."
+    },
+    "category.coding[].system": {
+      "added": 1459,
+      "reason": "kind-lab/mimic-fhir#130: the order type of an IV therapy or TPN order is carried in category rather than in medication[x]."
+    },
     "effectiveDateTime": {
       "changed": 1,
       "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+    },
+    "medicationCodeableConcept.coding[].code": {
+      "changed": 33350,
+      "reason": "kind-lab/mimic-fhir#131 and #130: there is a coding for both the product code and the medication name rather than only the first of them, and an IV therapy or TPN order with neither is coded as v3-NullFlavor#UNK rather than by its order type."
+    },
+    "medicationCodeableConcept.coding[].display": {
+      "added": 302,
+      "reason": "kind-lab/mimic-fhir#130: an IV therapy or TPN order with no product code or medication name is coded as v3-NullFlavor#UNK, with the display 'unknown'."
+    },
+    "medicationCodeableConcept.coding[].system": {
+      "changed": 33350,
+      "reason": "kind-lab/mimic-fhir#131 and #130: there is a coding for both the product code and the medication name rather than only the first of them, and an IV therapy or TPN order with neither is coded as v3-NullFlavor#UNK rather than with mimic-medication-poe-iv."
+    },
+    "medicationCodeableConcept.text": {
+      "added": 34842,
+      "reason": "kind-lab/mimic-fhir#131: the product description of the product code, or otherwise the medication name, is the text of the medication."
     }
   }
 }

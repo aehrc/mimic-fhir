@@ -7,5 +7,6 @@ VALUES
     ('http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-formulary-drug-cd', '*')
     , ('http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-icu', '*')
     , ('http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-name', '*')
+    , ('http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-gsn', '*')
     , ('http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-ndc', '*')
-    , ('http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-poe-iv', '*');
+    , ('http://hl7.org/fhir/sid/ndc', '*');

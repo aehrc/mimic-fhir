@@ -3,11 +3,13 @@
 
 CREATE OR REPLACE TABLE mimic_fhir.medication_administration AS
 -- Generate the drug code for all prescriptions
--- Three primary sources for medication in emar
---    1) emar_detail.product_code -> primary code
---    2) emar.medication -> when no product code
---    3) poe.order_type -> this is for IV fluids
---    4) if nothing is present then store as Unknown medication
+-- Two sources for medication in emar, with a coding for each that is present
+-- (kind-lab/mimic-fhir#131)
+--    1) emar_detail.product_code, with its product_description as the text
+--    2) emar.medication, which is the text when there is no product description
+--    If neither is present then store as Unknown medication
+-- poe.order_type is carried in category for IV therapy and TPN orders, which
+-- are order types rather than medications (kind-lab/mimic-fhir#130)
 WITH prescriptions AS (
     SELECT DISTINCT pharmacy_id 
     FROM mimiciv_hosp.prescriptions 
@@ -33,6 +35,23 @@ WITH prescriptions AS (
     HAVING 
         -- Select each individual dose given in the emar_detail row, skipping the summary row
         parent_field_ordinal IS NOT NULL
+), emar_detail_product AS (
+    -- The description of each product code of each dose, so that the text
+    -- comes from a row with the chosen product code
+    SELECT 
+        emar_id
+        , parent_field_ordinal
+        , product_code
+        , MAX(product_description) AS product_description
+    FROM
+        mimiciv_hosp.emar_detail
+    WHERE
+        parent_field_ordinal IS NOT NULL
+        AND product_code IS NOT NULL
+    GROUP BY
+        emar_id
+        , parent_field_ordinal
+        , product_code
 ), fhir_medication_administration AS (
     SELECT
         em.charttime AS em_CHARTTIME
@@ -90,31 +109,20 @@ WITH prescriptions AS (
         END AS uuid_MEDICATION_REQUEST
         
         
-        , CASE 
-            WHEN emd.product_code IS NOT NULL THEN 
-                emd.product_code
-            WHEN em.medication IS NOT NULL THEN
-                TRIM(REGEXP_REPLACE(em.medication, '\s+', ' ', 'g'))
-            WHEN poe.order_type IN ('TPN', 'IV therapy') THEN
-                poe.order_type
-            ELSE 
-                'UNK'  
-        END AS emd_MEDICATION
-        
-        , CASE 
-            WHEN emd.product_code IS NOT NULL THEN 
-                'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-formulary-drug-cd' 
-            WHEN em.medication IS NOT NULL THEN
-                'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-name'
-            WHEN poe.order_type IN ('TPN', 'IV therapy') THEN
-                'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-poe-iv' 
-            ELSE 
-                'http://terminology.hl7.org/CodeSystem/v3-NullFlavor'
-        END AS emd_MEDICATION_SYSTEM
+        , emd.product_code AS emd_PRODUCT_CODE
+        , NULLIF(TRIM(REGEXP_REPLACE(em.medication, '\s+', ' ', 'g')), '') AS em_MEDICATION
+        , TRIM(COALESCE(emp.product_description, em.medication)) AS emd_MEDICATION_TEXT
+        , CASE WHEN poe.order_type IN ('TPN', 'IV therapy') THEN 
+            poe.order_type
+        END AS poe_ORDER_TYPE
             
         
     FROM
         emar_detail_unique emd
+        LEFT JOIN emar_detail_product emp
+            ON emd.emar_id = emp.emar_id
+            AND emd.parent_field_ordinal = emp.parent_field_ordinal
+            AND emd.product_code = emp.product_code
         LEFT JOIN mimiciv_hosp.emar em
             ON emd.emar_id = em.emar_id
         LEFT JOIN mimiciv_hosp.poe poe
@@ -152,13 +160,35 @@ SELECT
             ]
         } 
         , 'status': 'completed' -- All medication adminstrations considered complete
+        , 'category': CASE WHEN poe_ORDER_TYPE IS NOT NULL THEN {
+            'coding': [{
+                'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-poe-iv'
+                , 'code': poe_ORDER_TYPE
+            }]
+        } ELSE NULL END
         , 'medicationCodeableConcept':
-            {
+            CASE WHEN emd_PRODUCT_CODE IS NOT NULL OR em_MEDICATION IS NOT NULL THEN {
+                'coding': list_filter([
+                    {
+                        'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-formulary-drug-cd'
+                        , 'code': emd_PRODUCT_CODE
+                        , 'display': CAST(NULL AS VARCHAR)
+                    }
+                    , {
+                        'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-name'
+                        , 'code': em_MEDICATION
+                        , 'display': CAST(NULL AS VARCHAR)
+                    }
+                ], lambda v: v.code IS NOT NULL)
+                , 'text': emd_MEDICATION_TEXT
+            } ELSE {
                 'coding': [{
-                    'system': emd_MEDICATION_SYSTEM
-                    , 'code': emd_MEDICATION
+                    'system': 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor'
+                    , 'code': 'UNK'
+                    , 'display': 'unknown'
                 }]
-            }   
+                , 'text': CAST(NULL AS VARCHAR)
+            } END
         , 'request':
             CASE WHEN uuid_MEDICATION_REQUEST IS NOT NULL
                 THEN  {'reference': 'MedicationRequest/' || uuid_MEDICATION_REQUEST}

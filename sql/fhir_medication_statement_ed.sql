@@ -3,8 +3,11 @@
 
 -- The codings of a medication statement: the GSN coding, then the NDC coding
 -- if the NDC is not '0', then the ETC codings. There are no codings at all
--- (NULL) when the GSN is '0' or NULL.
-CREATE OR REPLACE MACRO fhir_etl.fn_med_statement(med_GSN, med_NDC, med_ETC_CODES) AS
+-- (NULL) when the GSN is '0' or NULL. The NDC has the system
+-- http://hl7.org/fhir/sid/ndc and its hyphenated 10-digit form (med_NDC10) when
+-- fhir_etl.map_ndc has it, otherwise the 11-digit form under mimic-medication-ndc
+-- (kind-lab/mimic-fhir#131).
+CREATE OR REPLACE MACRO fhir_etl.fn_med_statement(med_GSN, med_NDC, med_NDC10, med_ETC_CODES) AS
     CASE WHEN med_GSN != '0' THEN
         list_concat(
             [{
@@ -14,9 +17,12 @@ CREATE OR REPLACE MACRO fhir_etl.fn_med_statement(med_GSN, med_NDC, med_ETC_CODE
             }]
             , CASE WHEN med_NDC != '0' THEN
                 [{
-                    'code': med_NDC
+                    'code': COALESCE(med_NDC10, med_NDC)
                     , 'display': CAST(NULL AS VARCHAR)
-                    , 'system': 'http://hl7.org/fhir/sid/ndc'
+                    , 'system': CASE WHEN med_NDC10 IS NOT NULL
+                        THEN 'http://hl7.org/fhir/sid/ndc'
+                        ELSE 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-ndc'
+                    END
                 }]
             ELSE [] END
             , COALESCE(med_ETC_CODES, [])
@@ -90,11 +96,13 @@ SELECT
         , 'medicationCodeableConcept': 
             {
                 'text': med_NAME
-                , 'coding': fhir_etl.fn_med_statement(med_GSN, med_NDC, med_ETC_CODES)
+                , 'coding': fhir_etl.fn_med_statement(med_GSN, med_NDC, ndc.ndc10, med_ETC_CODES)
             }
         , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
         , 'context': {'reference': 'Encounter/' || uuid_STAY_ID} 
         , 'dateAsserted': med_CHARTTIME
     } AS fhir  
 FROM 
-    fhir_medication_statement_ed;
+    fhir_medication_statement_ed
+    LEFT JOIN fhir_etl.map_ndc ndc
+        ON med_NDC = ndc.ndc11;

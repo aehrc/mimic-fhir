@@ -3,10 +3,9 @@
 
 CREATE OR REPLACE TABLE fhir_trm.cs_medication_name(code) AS
 WITH medication_name AS (
-    -- prescription names are fully captured in pharmacy currently, but keeping incase this changes in future
+    -- every Medication created from prescriptions has a coding for its name
     SELECT DISTINCT TRIM(REGEXP_REPLACE(drug, '\s+', ' ', 'g')) AS code 
-    FROM mimiciv_hosp.prescriptions 
-    WHERE formulary_drug_cd IS NULL
+    FROM mimiciv_hosp.prescriptions
     
     UNION    
     

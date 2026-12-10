@@ -127,19 +127,13 @@ prescriptions AS (
     
         -- reference uuids
         , uuid_v5(ns_medication_request.uuid, poe.poe_id) AS uuid_MEDICATION_REQUEST 
-        , CASE 
-            WHEN pm.medication IS NOT NULL THEN
-                TRIM(REGEXP_REPLACE(pm.medication, '\s+', ' ', 'g')) 
-            WHEN pm.order_type IN ('TPN', 'IV therapy') THEN
-                pm.order_type
-        END AS pm_MEDICATION 
-        
-        , CASE 
-            WHEN pm.medication IS NOT NULL THEN
-                'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-name'
-            WHEN pm.order_type IN ('TPN', 'IV therapy') THEN
-                'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-poe-iv'
-        END AS pm_MEDICATION_SYSTEM
+        -- IV therapy and TPN are order types rather than medications, so they are carried
+        -- in category, and an order with no medication name has an unknown medication
+        -- (kind-lab/mimic-fhir#130)
+        , NULLIF(TRIM(REGEXP_REPLACE(pm.medication, '\s+', ' ', 'g')), '') AS pm_MEDICATION
+        , CASE WHEN pm.order_type IN ('TPN', 'IV therapy') THEN 
+            pm.order_type
+        END AS pm_ORDER_TYPE
         
         , uuid_v5(ns_patient.uuid, CAST(poe.subject_id AS VARCHAR)) AS uuid_SUBJECT_ID
         , uuid_v5(ns_encounter.uuid, CAST(poe.hadm_id AS VARCHAR)) AS uuid_HADM_ID
@@ -265,12 +259,26 @@ SELECT
         }] 
         , 'status': stat_FHIR_STATUS
         , 'intent': 'order'
-        , 'medicationCodeableConcept': {
+        , 'category': CASE WHEN pm_ORDER_TYPE IS NOT NULL THEN [{
             'coding': [{
-                'code': pm_MEDICATION
-                , 'system': pm_MEDICATION_SYSTEM
+                'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-poe-iv'
+                , 'code': pm_ORDER_TYPE
             }]
-        }
+        }] ELSE NULL END
+        , 'medicationCodeableConcept': 
+            CASE WHEN pm_MEDICATION IS NOT NULL THEN {
+                'coding': [{
+                    'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-name'
+                    , 'code': pm_MEDICATION
+                    , 'display': CAST(NULL AS VARCHAR)
+                }]
+            } ELSE {
+                'coding': [{
+                    'system': 'http://terminology.hl7.org/CodeSystem/v3-NullFlavor'
+                    , 'code': 'UNK'
+                    , 'display': 'unknown'
+                }]
+            } END
         , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
         , 'encounter': 
             CASE WHEN uuid_HADM_ID IS NOT NULL
