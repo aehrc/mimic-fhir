@@ -14,6 +14,16 @@ WITH fhir_observation_ce as (
         , di.category AS di_CATEGORY
         , di.lownormalvalue AS di_LOWNORMALVALUE
         , di.highnormalvalue AS di_HIGHNORMALVALUE
+        -- Whether the row has a number and also text that says more than the number.
+        -- This is the case when an option was picked from a list: value is the label
+        -- of the option and valuenum is the score attached to it. The label can carry
+        -- meaning that the score does not. For itemid 223900 (GCS - Verbal Response)
+        -- both 'No Response-ETT' and 'No Response' have a score of 1. For a
+        -- measurement the text is just the number restated (e.g. '87' for 87).
+        , ce.valuenum IS NOT NULL
+            AND CASE WHEN regexp_full_match(ce.value, '\s*-?\d+(\.\d+)?\s*')
+                     THEN CAST(ce.value AS DOUBLE) IS DISTINCT FROM CAST(ce.valuenum AS DOUBLE)
+                     ELSE TRUE END AS ce_HAS_LABEL
 
         -- reference uuids
         -- chartevents uuid dependent on 'value' to be unique (stay_id and itemid should be enough but a couple cases break this)
@@ -63,7 +73,7 @@ SELECT
         , 'effectiveDateTime': ce_CHARTTIME
         , 'issued': ce_STORETIME -- issued element is the instant the observation was available
         , 'valueQuantity':
-            CASE WHEN ce_VALUENUM IS NOT NULL THEN
+            CASE WHEN ce_VALUENUM IS NOT NULL AND NOT ce_HAS_LABEL THEN
                 {
                     'value': fhir_decimal(ce_VALUENUM)
                     , 'unit': ce_VALUEUOM
@@ -74,28 +84,38 @@ SELECT
             CASE WHEN ce_VALUENUM IS NULL THEN
                 ce_VALUE
             ELSE NULL END
-        -- When a row has both a number and text, valueQuantity takes the number and
-        -- the text would otherwise be lost. For some items the text carries meaning
-        -- that the number does not: itemid 223900 (GCS - Verbal Response) records both
-        -- 'No Response-ETT' and 'No Response' as 1. The text is carried in a component
-        -- with the same code as the observation, unless it is just the number restated
-        -- (e.g. '87' for 87).
+        -- A row with both a score and a label has two components, one for each, and
+        -- no value of its own. FHIR does not allow an observation to have a value
+        -- when a component has the same code as the observation (invariant obs-7).
         , 'component':
-            CASE WHEN ce_VALUENUM IS NOT NULL AND ce_VALUE IS NOT NULL
-                   AND CASE WHEN regexp_full_match(ce_VALUE, '\s*-?\d+(\.\d+)?\s*')
-                            THEN CAST(ce_VALUE AS DOUBLE) IS DISTINCT FROM CAST(ce_VALUENUM AS DOUBLE)
-                            ELSE TRUE END
-            THEN
-                [{
-                    'code': {
-                        'coding': [{
-                            'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-chartevents-d-items'
-                            , 'code': ce_ITEMID
-                            , 'display': di_LABEL
-                        }]
+            CASE WHEN ce_HAS_LABEL THEN
+                [
+                    {
+                        'code': {
+                            'coding': [{
+                                'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-chartevents-d-items'
+                                , 'code': ce_ITEMID
+                                , 'display': di_LABEL
+                            }]
+                        }
+                        , 'valueQuantity': {
+                            'value': fhir_decimal(ce_VALUENUM)
+                            , 'unit': ce_VALUEUOM
+                            , 'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-units'
+                            , 'code': ce_VALUEUOM
+                        }
                     }
-                    , 'valueString': ce_VALUE
-                }]
+                    , {
+                        'code': {
+                            'coding': [{
+                                'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-chartevents-d-items'
+                                , 'code': ce_ITEMID
+                                , 'display': di_LABEL
+                            }]
+                        }
+                        , 'valueString': ce_VALUE
+                    }
+                ]
             ELSE NULL END
         , 'referenceRange':
             CASE WHEN di_LOWNORMALVALUE IS NOT NULL OR di_HIGHNORMALVALUE IS NOT NULL THEN
