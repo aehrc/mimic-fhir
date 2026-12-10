@@ -1,16 +1,18 @@
 {
   "paths": {
     "effectiveDateTime": {
-      "changed": 2,
-      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+      "removed": 9366,
+      "reason": "kind-lab/mimic-fhir#129: an administration with no rate whose start and end times differ now has an effectivePeriod instead of an effectiveDateTime."
     },
     "effectivePeriod.end": {
+      "added": 9366,
       "changed": 1,
-      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+      "reason": "kind-lab/mimic-fhir#129: an administration with no rate whose start and end times differ now has an effectivePeriod instead of an effectiveDateTime. The one changed value is a daylight saving time shift (kind-lab/mimic-fhir#124)."
     },
     "effectivePeriod.start": {
+      "added": 9366,
       "changed": 1,
-      "reason": "kind-lab/mimic-fhir#124: the published time was moved forward an hour because it fell in the hour skipped at the start of daylight saving time."
+      "reason": "kind-lab/mimic-fhir#129: an administration with no rate whose start and end times differ now has an effectivePeriod instead of an effectiveDateTime. The one changed value is a daylight saving time shift (kind-lab/mimic-fhir#124)."
     }
   }
 }

@@ -49,15 +49,17 @@ SELECT
         }
         , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
         , 'context': {'reference': 'Encounter/' || uuid_STAY_ID}
+        -- An administration that took place over an interval has a period, whether
+        -- or not a rate was recorded. One with the same start and end has a time.
         , 'effectivePeriod':
-            CASE WHEN ie_RATE IS NOT NULL THEN
+            CASE WHEN ie_STARTTIME IS DISTINCT FROM ie_ENDTIME THEN
                 {
                     'start': ie_STARTTIME
                     , 'end': ie_ENDTIME
                 }
             ELSE NULL END
         , 'effectiveDateTime':
-            CASE WHEN ie_RATE IS NULL THEN ie_ENDTIME ELSE NULL END
+            CASE WHEN ie_STARTTIME IS NOT DISTINCT FROM ie_ENDTIME THEN ie_ENDTIME ELSE NULL END
 
         -- Category represent whether it is an inpatient/outpatient event
         , 'category': {
