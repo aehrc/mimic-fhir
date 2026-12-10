@@ -21,9 +21,7 @@ WITH fhir_observation_ce as (
         -- both 'No Response-ETT' and 'No Response' have a score of 1. For a
         -- measurement the text is just the number restated (e.g. '87' for 87).
         , ce.valuenum IS NOT NULL
-            AND CASE WHEN regexp_full_match(ce.value, '\s*-?\d+(\.\d+)?\s*')
-                     THEN CAST(ce.value AS DOUBLE) IS DISTINCT FROM CAST(ce.valuenum AS DOUBLE)
-                     ELSE TRUE END AS ce_HAS_LABEL
+            AND TRY_CAST(ce.value AS DOUBLE) IS DISTINCT FROM CAST(ce.valuenum AS DOUBLE) AS ce_HAS_LABEL
 
         -- reference uuids
         -- chartevents uuid dependent on 'value' to be unique (stay_id and itemid should be enough but a couple cases break this)
