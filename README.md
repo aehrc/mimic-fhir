@@ -19,7 +19,7 @@ This repository is for those who want to regenerate the data or change the mappi
 You need [uv](https://docs.astral.sh/uv/), and a copy of MIMIC-IV 2.2 and MIMIC-IV-ED 2.2 as downloaded from PhysioNet. The open demo datasets work in the same way, and `scripts/download_demo.sh` downloads them into `tests/data`.
 
 ```sh
-git clone https://github.com/kind-lab/mimic-fhir.git
+git clone --recurse-submodules https://github.com/kind-lab/mimic-fhir.git
 cd mimic-fhir
 uv run mimic-fhir build \
     --mimic-iv /data/mimic-iv-2.2 \
@@ -120,7 +120,7 @@ Resource ids are version 5 UUIDs derived from the MIMIC-IV keys, so they are the
 Two files in `data/` are used by the queries, and the scripts that generate them are in `scripts/`:
 
 - `ndc.csv` gives the 10-digit form with hyphens of each National Drug Code, which HL7 [requires](https://terminology.hl7.org/NDC.html) with the system `http://hl7.org/fhir/sid/ndc`. MIMIC-IV records the 11-digit form without hyphens, from which the position of the hyphens cannot always be worked out. `build_ndc_map.py` looks the codes up using [RxNav](https://lhncbc.nlm.nih.gov/RxNav/). A code with no known hyphenated form is written with the `mimic-medication-ndc` code system instead.
-- `icd10_versions.csv` gives the earliest annual release of ICD-10-CM or ICD-10-PCS that contains each code, which is written as the version of the coding. MIMIC-IV does not record which release a code came from. `build_icd10_versions.py` builds it from the release files published by NCHS and CMS.
+- `icd10_versions.csv` gives the earliest annual release of ICD-10-CM or ICD-10-PCS in which each code is a valid (billable) code, which is written as the version of the coding. A code that is only a heading in every release has no version. MIMIC-IV does not record which release a code came from. `build_icd10_versions.py` builds it from the release files published by NCHS and CMS.
 
 Neither script needs to be run to build the data.
 
@@ -128,7 +128,7 @@ This product uses publicly available data from the U.S. National Library of Medi
 
 ## Comparing with a previous release
 
-`mimic-fhir compare` compares two directories of NDJSON files. It matches resources on their id and reports, for each element path, the number of resources in which the values differ:
+`mimic-fhir compare` compares two directories of NDJSON files. It matches resources on their id and reports, for each element path, the number of resources in which the values differ. A number that has the same value but is written differently (`7.40` and `7.4`) is reported separately from one that has changed, as is a list with the same items in a different order:
 
 ```sh
 uv run mimic-fhir compare \
@@ -152,7 +152,7 @@ uv run mimic-fhir terminology \
     --output mimic-profiles/input/resources
 ```
 
-[mimic-profiles](https://github.com/kind-lab/mimic-profiles) is a submodule of this repository.
+[mimic-profiles](https://github.com/kind-lab/mimic-profiles) is a submodule of this repository. If you cloned without `--recurse-submodules`, run `git submodule update --init` first.
 
 ## Validating
 
