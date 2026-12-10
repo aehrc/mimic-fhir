@@ -98,7 +98,10 @@ def _codesystem(
     con: duckdb.DuckDBPyConnection, name: str, description: str | None, date: str
 ) -> dict:
     resource = _metadata("CodeSystem", name, description, date)
-    resource["valueSet"] = f"{BASE_URL}/ValueSet/{resource['id']}"
+    # The value set of a code system holds all of its codes and nothing else. A
+    # value set that is composed from a table can include other codes.
+    if name not in CODED_VALUESETS:
+        resource["valueSet"] = f"{BASE_URL}/ValueSet/{resource['id']}"
     resource["content"] = "complete"
     resource["concept"] = _sorted(
         [_concept(row["code"], row.get("display")) for row in _rows(con, f"cs_{name}")]

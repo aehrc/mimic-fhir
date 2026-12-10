@@ -101,6 +101,19 @@ def test_codesystem_shape(con, tmp_path):
     assert path.read_text().endswith("]\n}")
 
 
+def test_codesystem_has_no_value_set_when_the_value_set_adds_other_codes(con, tmp_path):
+    # CodeSystem.valueSet names the value set that holds all of the codes of the
+    # code system and nothing else. The admission class value set also includes
+    # SNOMED CT codes, so the code system must not refer to it.
+    con.execute(
+        "INSERT INTO fhir_trm.cs_descriptions VALUES ('admission_class', 'The admission class')"
+    )
+    con.execute("CREATE TABLE fhir_trm.cs_admission_class(code) AS VALUES ('URGENT')")
+    export_terminology(con, tmp_path, date=DATE, log=lambda message: None)
+    assert "valueSet" not in read(tmp_path / "CodeSystem-mimic-admission-class.json")
+    assert "valueSet" in read(tmp_path / "CodeSystem-mimic-lab-priority.json")
+
+
 def test_codesystem_concepts_are_strings_sorted_by_code_without_empty_displays(con, tmp_path):
     export_terminology(con, tmp_path, date=DATE, log=lambda message: None)
     resource = read(tmp_path / "CodeSystem-mimic-d-items.json")
