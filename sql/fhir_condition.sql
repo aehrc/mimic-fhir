@@ -1,8 +1,7 @@
 -- Purpose: Generate a FHIR Condition resource for each row in diagnosis_icd 
--- Methods: uuid_generate_v5 --> requires uuid or text input, some inputs cast to text to fit
+-- Methods: uuid_v5 --> requires text input, some inputs cast to text to fit
 
-SELECT fhir_etl.fn_create_table_patient_dependent('condition');
-
+CREATE OR REPLACE TABLE mimic_fhir.condition AS
 WITH fhir_condition AS (
     SELECT
         CASE WHEN diag.icd_version = 9
@@ -20,9 +19,9 @@ WITH fhir_condition AS (
         END AS diag_ICD_SYSTEM
 
         -- reference uuids
-        , uuid_generate_v5(ns_condition.uuid, diag.hadm_id || '-' || diag.seq_num || '-' || diag.icd_code) as uuid_DIAGNOSIS
-        , uuid_generate_v5(ns_patient.uuid, CAST(diag.subject_id AS TEXT)) as uuid_SUBJECT_ID
-        , uuid_generate_v5(ns_encounter.uuid, CAST(diag.hadm_id AS TEXT)) as uuid_HADM_ID
+        , uuid_v5(ns_condition.uuid, diag.hadm_id || '-' || diag.seq_num || '-' || diag.icd_code) as uuid_DIAGNOSIS
+        , uuid_v5(ns_patient.uuid, CAST(diag.subject_id AS VARCHAR)) as uuid_SUBJECT_ID
+        , uuid_v5(ns_encounter.uuid, CAST(diag.hadm_id AS VARCHAR)) as uuid_HADM_ID
     FROM
         mimiciv_hosp.diagnoses_icd diag
         LEFT JOIN mimiciv_hosp.d_icd_diagnoses icd
@@ -47,36 +46,32 @@ WITH fhir_condition AS (
         LEFT JOIN fhir_etl.uuid_namespace ns_condition
             ON ns_condition.name = 'Condition'
 )
-
-INSERT INTO mimic_fhir.condition
 SELECT 
-    uuid_DIAGNOSIS as id
-    , uuid_SUBJECT_ID AS patient_id 
-    , jsonb_strip_nulls(jsonb_build_object(
-        'resourceType', 'Condition'
-        , 'id', uuid_DIAGNOSIS
-        , 'meta', jsonb_build_object(
-            'profile', jsonb_build_array(
+    {
+        'resourceType': 'Condition'
+        , 'id': uuid_DIAGNOSIS
+        , 'meta': {
+            'profile': [
                 'http://mimic.mit.edu/fhir/mimic/StructureDefinition/mimic-condition'
-            )
-        )      
+            ]
+        }      
         -- All diagnoses in MIMIC are considered encounter derived
-        , 'category', jsonb_build_array(jsonb_build_object(
-            'coding', jsonb_build_array(jsonb_build_object(
-                'system', 'http://terminology.hl7.org/CodeSystem/condition-category'  
-                , 'code', 'encounter-diagnosis'
-                , 'display', 'Encounter Diagnosis'
-            ))
-        ))
-        , 'code', jsonb_build_object(
-            'coding', jsonb_build_array(jsonb_build_object(
-                'system', diag_ICD_SYSTEM
-                , 'code', diag_ICD_CODE
-                , 'display', icd_DISPLAY
-            ))
-        )
-        , 'subject', jsonb_build_object('reference', 'Patient/' || uuid_SUBJECT_ID)
-        , 'encounter', jsonb_build_object('reference', 'Encounter/' || uuid_HADM_ID) 
-    )) as fhir 
+        , 'category': [{
+            'coding': [{
+                'system': 'http://terminology.hl7.org/CodeSystem/condition-category'  
+                , 'code': 'encounter-diagnosis'
+                , 'display': 'Encounter Diagnosis'
+            }]
+        }]
+        , 'code': {
+            'coding': [{
+                'system': diag_ICD_SYSTEM
+                , 'code': diag_ICD_CODE
+                , 'display': icd_DISPLAY
+            }]
+        }
+        , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
+        , 'encounter': {'reference': 'Encounter/' || uuid_HADM_ID} 
+    } as fhir 
 FROM
     fhir_condition;

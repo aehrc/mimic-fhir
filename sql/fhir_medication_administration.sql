@@ -1,9 +1,7 @@
 -- Purpose: Generate a FHIR MedicatioAdministration resource for each row in emar
--- Methods: uuid_generate_v5 --> requires uuid or text input, some inputs cast to text to fit
+-- Methods: uuid_v5 --> requires text input, some inputs cast to text to fit
 
-SELECT fhir_etl.fn_create_table_patient_dependent('medication_administration');
-
-
+CREATE OR REPLACE TABLE mimic_fhir.medication_administration AS
 -- Generate the drug code for all prescriptions
 -- Three primary sources for medication in emar
 --    1) emar_detail.product_code -> primary code
@@ -37,7 +35,7 @@ WITH prescriptions AS (
         parent_field_ordinal IS NOT NULL
 ), fhir_medication_administration AS (
     SELECT
-        CAST(em.charttime AS TIMESTAMPTZ) AS em_CHARTTIME
+        em.charttime AS em_CHARTTIME
   		
         -- FHIR VALIDATOR does NOT accept leading/trailing white spaces, so trim values
         , TRIM(REGEXP_REPLACE(emd.site, '\s+', ' ', 'g')) AS emd_SITE
@@ -47,9 +45,9 @@ WITH prescriptions AS (
         -- dose given, grab numeric value if present
         , CASE 
             WHEN emd.dose_given IN ('N', 'INI') THEN 
-                CAST(emd.product_amount_given AS DECIMAL)
-            WHEN emd.dose_given ~ '^[0-9\.]+$' THEN -- ALL NUMERIC
-                CAST(emd.dose_given AS DECIMAL)
+                fhir_decimal(emd.product_amount_given)
+            WHEN regexp_matches(emd.dose_given, '^[0-9\.]+$') THEN -- ALL NUMERIC
+                fhir_decimal(emd.dose_given)
             ELSE NULL -- accounts FOR 46,000 VALUES WITH FREE text      
         END AS emd_DOSE_GIVEN
         
@@ -57,7 +55,7 @@ WITH prescriptions AS (
         , CASE 
             WHEN emd.dose_given IN ('N', 'INI') THEN 
                 TRIM(emd.product_unit)
-            WHEN emd.dose_given ~ '^[0-9\.]+$' THEN -- ALL NUMERIC
+            WHEN regexp_matches(emd.dose_given, '^[0-9\.]+$') THEN -- ALL NUMERIC
                 -- NULLIF to treat blanks strings as NULLs
                 NULLIF(TRIM(emd.dose_given_unit), '')
             ELSE NULL -- accounts FOR 46,000 VALUES WITH FREE text      
@@ -67,7 +65,7 @@ WITH prescriptions AS (
         , CASE 
             WHEN emd.dose_given IN ('N', 'INI') THEN 
                 NULL
-            WHEN emd.dose_given ~ '^[0-9\.]+$' THEN -- ALL NUMERIC
+            WHEN regexp_matches(emd.dose_given, '^[0-9\.]+$') THEN -- ALL NUMERIC
                 '1'
             ELSE CONCAT('dose_given: ', emd.dose_given, emd.dose_given_unit) -- accounts FOR 46,000 VALUES WITH FREE text      
         END AS emd_DOSE_GIVEN_TEXT
@@ -76,19 +74,19 @@ WITH prescriptions AS (
         , TRIM(emd.infusion_rate_unit) AS emd_INFUSION_RATE_UNIT -- FHIR VALIDATOR fails IF ANY leading/trailing white space present
   
   		-- reference uuids
-        , uuid_generate_v5(
+        , uuid_v5(
             ns_medication_administration.uuid, 
             emd.emar_id || '-' || emd.parent_field_ordinal
         ) AS uuid_MEDADMIN
         
-        , uuid_generate_v5(ns_patient.uuid, CAST(em.subject_id AS TEXT)) AS uuid_SUBJECT_ID
-        , uuid_generate_v5(ns_encounter.uuid, CAST(em.hadm_id AS TEXT)) AS uuid_HADM_ID
+        , uuid_v5(ns_patient.uuid, CAST(em.subject_id AS VARCHAR)) AS uuid_SUBJECT_ID
+        , uuid_v5(ns_encounter.uuid, CAST(em.hadm_id AS VARCHAR)) AS uuid_HADM_ID
         
         , CASE 
             WHEN pr.pharmacy_id IS NOT NULL THEN
-                uuid_generate_v5(ns_medication_request.uuid, CAST(pr.pharmacy_id AS TEXT))
+                uuid_v5(ns_medication_request.uuid, CAST(pr.pharmacy_id AS VARCHAR))
             ELSE
-                uuid_generate_v5(ns_medication_request.uuid, poe.poe_id)
+                uuid_v5(ns_medication_request.uuid, poe.poe_id)
         END AS uuid_MEDICATION_REQUEST
         
         
@@ -144,83 +142,79 @@ WITH prescriptions AS (
         
         
 )
-
-INSERT INTO mimic_fhir.medication_administration
 SELECT 
-    uuid_MEDADMIN as id
-    , uuid_SUBJECT_ID AS patient_id 
-    , jsonb_strip_nulls(jsonb_build_object(
-        'resourceType', 'MedicationAdministration'
-        , 'id', uuid_MEDADMIN
-        , 'meta', jsonb_build_object(
-            'profile', jsonb_build_array(
+    {
+        'resourceType': 'MedicationAdministration'
+        , 'id': uuid_MEDADMIN
+        , 'meta': {
+            'profile': [
                 'http://mimic.mit.edu/fhir/mimic/StructureDefinition/mimic-medication-administration'
-            )
-        ) 
-        , 'status', 'completed' -- All medication adminstrations considered complete
-        , 'medicationCodeableConcept',
-            jsonb_build_object(
-                'coding', jsonb_build_array(jsonb_build_object(
-                    'system', emd_MEDICATION_SYSTEM
-                    , 'code', emd_MEDICATION
-                ))
-            )   
-        , 'request',
+            ]
+        } 
+        , 'status': 'completed' -- All medication adminstrations considered complete
+        , 'medicationCodeableConcept':
+            {
+                'coding': [{
+                    'system': emd_MEDICATION_SYSTEM
+                    , 'code': emd_MEDICATION
+                }]
+            }   
+        , 'request':
             CASE WHEN uuid_MEDICATION_REQUEST IS NOT NULL
-                THEN  jsonb_build_object('reference', 'MedicationRequest/' || uuid_MEDICATION_REQUEST)
+                THEN  {'reference': 'MedicationRequest/' || uuid_MEDICATION_REQUEST}
             ELSE NULL END
-        , 'subject', jsonb_build_object('reference', 'Patient/' || uuid_SUBJECT_ID)
-        , 'context', 
+        , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
+        , 'context': 
             CASE WHEN uuid_HADM_ID IS NOT NULL
-                THEN jsonb_build_object('reference', 'Encounter/' || uuid_HADM_ID) 
+                THEN {'reference': 'Encounter/' || uuid_HADM_ID} 
             ELSE NULL END
-        , 'effectiveDateTime', em_CHARTTIME
-        , 'dosage', CASE WHEN emd_DOSE_GIVEN IS NOT NULL OR emd_INFUSION_RATE IS NOT NULL THEN jsonb_build_object(
-            'text', emd_DOSE_GIVEN_TEXT
-            , 'site', 
+        , 'effectiveDateTime': em_CHARTTIME
+        , 'dosage': CASE WHEN emd_DOSE_GIVEN IS NOT NULL OR emd_INFUSION_RATE IS NOT NULL THEN {
+            'text': emd_DOSE_GIVEN_TEXT
+            , 'site': 
                 CASE WHEN emd_SITE IS NOT NULL THEN 
-                    jsonb_build_object(
-                        'coding', jsonb_build_array(jsonb_build_object(
-                            'system', 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-site'  
-                            , 'code', emd_SITE
-                        ))
-                    )
+                    {
+                        'coding': [{
+                            'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-site'  
+                            , 'code': emd_SITE
+                        }]
+                    }
                 ELSE NULL END              
-            , 'route', 
+            , 'route': 
                 CASE WHEN emd_ROUTE IS NOT NULL THEN 
-                    jsonb_build_object(
-                        'coding', jsonb_build_array(jsonb_build_object(
-                            'system', 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-route'  
-                            , 'code', emd_ROUTE
-                        ))
-                    )
+                    {
+                        'coding': [{
+                            'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-route'  
+                            , 'code': emd_ROUTE
+                        }]
+                    }
                 ELSE NULL END
-            , 'method', CASE WHEN em_EVENT_TXT IS NOT NULL THEN jsonb_build_object(
-                'coding', jsonb_build_array(jsonb_build_object(
-                    'system', 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-method'  
-                    , 'code', em_EVENT_TXT
-                ))
-            ) ELSE NULL END
-            , 'dose', 
+            , 'method': CASE WHEN em_EVENT_TXT IS NOT NULL THEN {
+                'coding': [{
+                    'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-medication-method'  
+                    , 'code': em_EVENT_TXT
+                }]
+            } ELSE NULL END
+            , 'dose': 
                 CASE WHEN emd_DOSE_GIVEN IS NOT NULL THEN 
-                    jsonb_build_object(
-                        'value', emd_DOSE_GIVEN
-                        , 'unit', emd_DOSE_GIVEN_UNIT
-                        , 'system', 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-units'
-                        , 'code', emd_DOSE_GIVEN_UNIT
-                    )
+                    {
+                        'value': emd_DOSE_GIVEN
+                        , 'unit': emd_DOSE_GIVEN_UNIT
+                        , 'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-units'
+                        , 'code': emd_DOSE_GIVEN_UNIT
+                    }
                 ELSE NULL END
-            , 'rateQuantity', 
+            , 'rateQuantity': 
                 CASE WHEN emd_INFUSION_RATE IS NOT NULL THEN 
-                    jsonb_build_object(
-                        'value', emd_INFUSION_RATE
-                        , 'unit', emd_INFUSION_RATE_UNIT
-                        , 'system', 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-units'
-                        , 'code', emd_INFUSION_RATE_UNIT
-                    )   
+                    {
+                        'value': fhir_decimal(emd_INFUSION_RATE)
+                        , 'unit': emd_INFUSION_RATE_UNIT
+                        , 'system': 'http://mimic.mit.edu/fhir/mimic/CodeSystem/mimic-units'
+                        , 'code': emd_INFUSION_RATE_UNIT
+                    }   
                 ELSE NULL END
-        )
+        }
         ELSE NULL END
-    )) as fhir 
+    } AS fhir 
 FROM
     fhir_medication_administration;

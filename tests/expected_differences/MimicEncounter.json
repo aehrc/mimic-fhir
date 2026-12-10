@@ -1,0 +1,12 @@
+{
+  "paths": {
+    "type[].coding[].code": {
+      "reordered": 11,
+      "reason": "The PostgreSQL jsonb_agg of hcpcsevents had no ORDER BY, so the published order (which matches neither seq_num, file nor code order) was arbitrary; the port orders the types by seq_num."
+    },
+    "type[].coding[].display": {
+      "reordered": 11,
+      "reason": "The PostgreSQL jsonb_agg of hcpcsevents had no ORDER BY, so the published order (which matches neither seq_num, file nor code order) was arbitrary; the port orders the types by seq_num."
+    }
+  }
+}

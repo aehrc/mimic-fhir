@@ -1,28 +1,30 @@
 -- Purpose: Generate a FHIR Observation resource for each row in triage
--- Methods: uuid_generate_v5 --> requires uuid or text input, some inputs cast to text to fit
-
-SELECT fhir_etl.fn_create_table_patient_dependent('observation_ed');
+-- Methods: uuid_v5 --> requires text input, some inputs cast to text to fit
 
 -- Extra observations coming from vitalsigns (rhythm and pain)
+CREATE OR REPLACE TABLE mimic_fhir.observation_ed AS
 WITH observation_ed AS (
     SELECT 
         vs.subject_id
         , vs.stay_id
         , vs.charttime
-        , x.*
-    FROM mimiciv_ed.vitalsign vs, jsonb_each_text(to_jsonb(vs)) AS x("key", value)
-    WHERE KEY IN ('rhythm', 'pain' ) 
+        , x."key"
+        , CASE x."key"
+            WHEN 'rhythm' THEN vs.rhythm
+            WHEN 'pain' THEN vs.pain
+        END AS value
+    FROM mimiciv_ed.vitalsign vs, (VALUES ('rhythm'), ('pain')) AS x("key")
 ), fhir_observation_ed AS (
     SELECT
         ed.KEY AS ed_KEY
         , ed.value AS ed_VALUE
-        , CAST(ed.charttime AS TIMESTAMPTZ) AS ed_CHARTTIME
+        , ed.charttime AS ed_CHARTTIME
         
         -- reference uuids
-        , uuid_generate_v5(ns_observation_ed.uuid, ed.stay_id || '-' || ed.charttime || '-' || ed.key) as uuid_OBSERVATION_ED
-        , uuid_generate_v5(ns_patient.uuid, CAST(ed.subject_id AS TEXT)) AS uuid_SUBJECT_ID
-        , uuid_generate_v5(ns_encounter_ed.uuid, CAST(ed.stay_id AS TEXT)) AS uuid_STAY_ID
-        , uuid_generate_v5(ns_procedure.uuid, ed.stay_id || '-' || ed.charttime) AS uuid_PROCEDURE
+        , uuid_v5(ns_observation_ed.uuid, ed.stay_id || '-' || ed.charttime || '-' || ed.key) as uuid_OBSERVATION_ED
+        , uuid_v5(ns_patient.uuid, CAST(ed.subject_id AS VARCHAR)) AS uuid_SUBJECT_ID
+        , uuid_v5(ns_encounter_ed.uuid, CAST(ed.stay_id AS VARCHAR)) AS uuid_STAY_ID
+        , uuid_v5(ns_procedure.uuid, ed.stay_id || '-' || ed.charttime) AS uuid_PROCEDURE
     FROM
         observation_ed ed
         INNER JOIN mimiciv_hosp.patients pat
@@ -36,87 +38,89 @@ WITH observation_ed AS (
         LEFT JOIN fhir_etl.uuid_namespace ns_procedure
             ON ns_procedure.name = 'ProcedureED'
 )
-INSERT INTO mimic_fhir.observation_ed
-SELECT 
-    uuid_OBSERVATION_ED AS id
-    , uuid_SUBJECT_ID AS patient_id
-    , jsonb_strip_nulls(jsonb_build_object(
-        'resourceType', 'Observation'
-        , 'id', uuid_OBSERVATION_ED
-        , 'meta', jsonb_build_object(
-            'profile', jsonb_build_array(
+SELECT
+    {
+        'resourceType': 'Observation'
+        , 'id': uuid_OBSERVATION_ED
+        , 'meta': {
+            'profile': [
                 'http://mimic.mit.edu/fhir/mimic/StructureDefinition/mimic-observation-ed'
-            )
-        ) 
-        , 'status', 'final'
-        , 'category', jsonb_build_array(jsonb_build_object(
-            'coding', jsonb_build_array(jsonb_build_object(
-                'system', 'http://terminology.hl7.org/CodeSystem/observation-category'  
-                , 'code', 'exam'
-                , 'display', 'Exam'
-            ))
-        ))
+            ]
+        }
+        , 'status': 'final'
+        , 'category': [{
+            'coding': [{
+                'system': 'http://terminology.hl7.org/CodeSystem/observation-category'  
+                , 'code': 'exam'
+                , 'display': 'Exam'
+            }]
+        }]
         -- Item code for observation-ed
-        , 'code', jsonb_build_object(
-            'coding', jsonb_build_array(
+        , 'code': {
+            'coding': [
                 CASE 
                     WHEN ed_KEY = 'rhythm' THEN
-                        jsonb_build_object(
-                            'system', 'http://loinc.org'
-                            , 'code', '8884-9'
-                            , 'display', 'Heart rate rhythm'
-                        )   
+                        {
+                            'system': 'http://loinc.org'
+                            , 'code': '8884-9'
+                            , 'display': 'Heart rate rhythm'
+                        }
                     WHEN ed_KEY = 'pain' THEN
-                        jsonb_build_object(
-                            'system', 'http://loinc.org'
-                            , 'code', '98137-3'
-                            , 'display', 'Pain assessment report'
-                        ) 
+                        {
+                            'system': 'http://loinc.org'
+                            , 'code': '98137-3'
+                            , 'display': 'Pain assessment report'
+                        }
                 END
-            )
-        )
-        , 'subject', jsonb_build_object('reference', 'Patient/' || uuid_SUBJECT_ID)
-        , 'encounter', jsonb_build_object('reference', 'Encounter/' || uuid_STAY_ID)
-        , 'effectiveDateTime', ed_CHARTTIME
-        , 'dataAbsentReason', 
+            ]
+        }
+        , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
+        , 'encounter': {'reference': 'Encounter/' || uuid_STAY_ID}
+        , 'effectiveDateTime': ed_CHARTTIME
+        , 'dataAbsentReason':
             CASE WHEN ed_VALUE IS NULL THEN
-                jsonb_build_object(
-                    'coding', jsonb_build_array(jsonb_build_object(
-                        'system', 'http://terminology.hl7.org/CodeSystem/data-absent-reason'  
-                        , 'code', 'unknown'
-                        , 'display', 'Unknown'
-                    ))
-                )
+                {
+                    'coding': [{
+                        'system': 'http://terminology.hl7.org/CodeSystem/data-absent-reason'  
+                        , 'code': 'unknown'
+                        , 'display': 'Unknown'
+                    }]
+                }
             ELSE NULL END
-        , 'valueString',
+        , 'valueString':
             CASE 
                 WHEN ed_VALUE IS NULL THEN NULL
                 ELSE ed_VALUE 
             END
-        , 'partOf', jsonb_build_array(jsonb_build_object('reference', 'Procedure/' || uuid_PROCEDURE))
-    )) AS fhir
+        , 'partOf': [{'reference': 'Procedure/' || uuid_PROCEDURE}]
+    } AS fhir
 FROM 
     fhir_observation_ed;
 
 -- observations coming out of triage
+INSERT INTO mimic_fhir.observation_ed
 WITH observation_ed AS (
     SELECT 
         tr.subject_id
         , tr.stay_id
-        , x.*
-    FROM mimiciv_ed.triage tr, jsonb_each_text(to_jsonb(tr)) AS x("key", value)
-    WHERE KEY IN ('pain', 'acuity', 'chiefcomplaint' ) 
+        , x."key"
+        , CASE x."key"
+            WHEN 'pain' THEN tr.pain
+            WHEN 'acuity' THEN tr.acuity
+            WHEN 'chiefcomplaint' THEN tr.chiefcomplaint
+        END AS value
+    FROM mimiciv_ed.triage tr, (VALUES ('pain'), ('acuity'), ('chiefcomplaint')) AS x("key")
 ), fhir_observation_ed AS (
     SELECT
         ed.KEY AS ed_KEY
         , ed.value AS ed_VALUE
-        , CAST(stay.intime AS TIMESTAMPTZ) AS stay_INTIME
+        , stay.intime AS stay_INTIME
         
         -- reference uuids
-        , uuid_generate_v5(ns_observation_ed.uuid, ed.stay_id || '-' || stay.intime || '-' || ed.KEY || '-triage') as uuid_OBSERVATION_ED
-        , uuid_generate_v5(ns_patient.uuid, CAST(ed.subject_id AS TEXT)) AS uuid_SUBJECT_ID
-        , uuid_generate_v5(ns_encounter_ed.uuid, CAST(ed.stay_id AS TEXT)) AS uuid_STAY_ID
-        , uuid_generate_v5(ns_procedure.uuid, CAST(ed.stay_id AS TEXT)) AS uuid_PROCEDURE
+        , uuid_v5(ns_observation_ed.uuid, ed.stay_id || '-' || stay.intime || '-' || ed.KEY || '-triage') as uuid_OBSERVATION_ED
+        , uuid_v5(ns_patient.uuid, CAST(ed.subject_id AS VARCHAR)) AS uuid_SUBJECT_ID
+        , uuid_v5(ns_encounter_ed.uuid, CAST(ed.stay_id AS VARCHAR)) AS uuid_STAY_ID
+        , uuid_v5(ns_procedure.uuid, CAST(ed.stay_id AS VARCHAR)) AS uuid_PROCEDURE
     FROM
         observation_ed ed
         INNER JOIN mimiciv_hosp.patients pat
@@ -132,70 +136,67 @@ WITH observation_ed AS (
         LEFT JOIN fhir_etl.uuid_namespace ns_procedure
             ON ns_procedure.name = 'ProcedureED'
 )
-INSERT INTO mimic_fhir.observation_ed
-SELECT 
-    uuid_OBSERVATION_ED AS id
-    , uuid_SUBJECT_ID AS patient_id
-    , jsonb_strip_nulls(jsonb_build_object(
-        'resourceType', 'Observation'
-        , 'id', uuid_OBSERVATION_ED
-        , 'meta', jsonb_build_object(
-            'profile', jsonb_build_array(
+SELECT
+    {
+        'resourceType': 'Observation'
+        , 'id': uuid_OBSERVATION_ED
+        , 'meta': {
+            'profile': [
                 'http://mimic.mit.edu/fhir/mimic/StructureDefinition/mimic-observation-ed'
-            )
-        ) 
-        , 'status', 'final'
-        , 'category', jsonb_build_array(jsonb_build_object(
-            'coding', jsonb_build_array(jsonb_build_object(
-                'system', 'http://terminology.hl7.org/CodeSystem/observation-category'  
-                , 'code', 'survey'
-                , 'display', 'Survey'
-            ))
-        ))
+            ]
+        }
+        , 'status': 'final'
+        , 'category': [{
+            'coding': [{
+                'system': 'http://terminology.hl7.org/CodeSystem/observation-category'  
+                , 'code': 'survey'
+                , 'display': 'Survey'
+            }]
+        }]
         -- Item code for observation-ed
-        , 'code', jsonb_build_object(
-            'coding', jsonb_build_array(
+        , 'code': {
+            'coding': [
                 CASE 
                     WHEN ed_KEY = 'acuity' THEN
-                        jsonb_build_object(
-                            'system', 'http://loinc.org'
-                            , 'code', '56839-4'
-                            , 'display', 'Acuity assessment Narrative'
-                        )   
+                        {
+                            'system': 'http://loinc.org'
+                            , 'code': '56839-4'
+                            , 'display': 'Acuity assessment Narrative'
+                        }
                     WHEN ed_KEY = 'chiefcomplaint' THEN
-                        jsonb_build_object(
-                            'system', 'http://loinc.org'
-                            , 'code', '8661-1'
-                            , 'display', 'Chief complaint - Reported'
-                        ) 
+                        {
+                            'system': 'http://loinc.org'
+                            , 'code': '8661-1'
+                            , 'display': 'Chief complaint - Reported'
+                        }
                     WHEN ed_KEY = 'pain' THEN
-                        jsonb_build_object(
-                            'system', 'http://loinc.org'
-                            , 'code', '98137-3'
-                            , 'display', 'Pain assessment report'
-                        ) 
+                        {
+                            'system': 'http://loinc.org'
+                            , 'code': '98137-3'
+                            , 'display': 'Pain assessment report'
+                        }
                 END
-            )
-        )
-        , 'subject', jsonb_build_object('reference', 'Patient/' || uuid_SUBJECT_ID)
-        , 'encounter', jsonb_build_object('reference', 'Encounter/' || uuid_STAY_ID)
-        , 'effectiveDateTime', stay_INTIME
-        , 'dataAbsentReason', 
+            ]
+        }
+        , 'subject': {'reference': 'Patient/' || uuid_SUBJECT_ID}
+        , 'encounter': {'reference': 'Encounter/' || uuid_STAY_ID}
+        , 'effectiveDateTime': stay_INTIME
+        , 'dataAbsentReason':
             CASE WHEN ed_VALUE IS NULL THEN
-                jsonb_build_object(
-                    'coding', jsonb_build_array(jsonb_build_object(
-                        'system', 'http://terminology.hl7.org/CodeSystem/data-absent-reason'  
-                        , 'code', 'unknown'
-                        , 'display', 'Unknown'
-                    ))
-                )
+                {
+                    'coding': [{
+                        'system': 'http://terminology.hl7.org/CodeSystem/data-absent-reason'  
+                        , 'code': 'unknown'
+                        , 'display': 'Unknown'
+                    }]
+                }
             ELSE NULL END
-        , 'valueString',
+        , 'valueString':
             CASE 
                 WHEN ed_VALUE IS NULL THEN NULL
                 ELSE ed_VALUE 
             END
-        , 'partOf', jsonb_build_array(jsonb_build_object('reference', 'Procedure/' || uuid_PROCEDURE))
-    )) AS fhir
+        , 'partOf': [{'reference': 'Procedure/' || uuid_PROCEDURE}]
+    } AS fhir
 FROM 
     fhir_observation_ed;

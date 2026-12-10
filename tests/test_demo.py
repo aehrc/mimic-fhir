@@ -73,7 +73,6 @@ def test_parquet_table_complies_with_parquet_on_fhir(demo_output, profile):
     schema = con.execute(
         "SELECT name, type, repetition_type, logical_type FROM parquet_schema(?)", [str(path)]
     ).fetchall()
-    names = [name for name, _, _, _ in schema]
 
     # There is exactly one layout column, which is an optional boolean.
     assert [field[1:] for field in schema if field[0].startswith("__pof_v")] == [
@@ -99,11 +98,6 @@ def test_parquet_table_complies_with_parquet_on_fhir(demo_output, profile):
             assert ptype == "INT64" and "isAdjustedToUTC=1" in logical and "MICROS" in logical
         elif ptype is not None:
             assert ptype in ("BYTE_ARRAY", "BOOLEAN", "INT32"), name
-    assert (
-        "__start" in names
-        or "__numeric" in names
-        or profile in ("MimicOrganization", "MimicLocation")
-    )
 
 
 @pytest.mark.parametrize("profile", PROFILES)

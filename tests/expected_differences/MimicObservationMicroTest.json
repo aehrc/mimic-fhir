@@ -1,0 +1,8 @@
+{
+  "paths": {
+    "hasMember[].reference": {
+      "reordered": 36,
+      "reason": "PostgreSQL's json_agg had no ORDER BY and the published order follows no key of the organisms, so the port orders the references by test, specimen and organism."
+    }
+  }
+}
